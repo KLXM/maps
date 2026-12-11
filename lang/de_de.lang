@@ -3,6 +3,7 @@ maps_perm = Karten (Maps)
 maps_page_demo = Spielwiese
 maps_page_themes = Themes
 maps_page_regions = Regionen
+maps_page_readme = Anleitung
 maps_page_settings = Einstellungen
 
 maps_csrf = Das Formular ist abgelaufen. Bitte noch einmal absenden.

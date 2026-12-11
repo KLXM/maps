@@ -81,6 +81,12 @@ final class MapsAddon extends Addon
             }
             $main->addSubpage($page);
         }
+        // the core renders .md sub-paths as docs; README.en.md is the English edition
+        $readme = str_starts_with(I18n::getLanguage(), 'de') ? 'README.md' : 'README.en.md';
+        $main->addSubpage(new Page('readme', I18n::msg('maps_page_readme'))
+            ->setIcon('rex-icon fa-solid fa-book')
+            ->setItemAttr('data-align', 'end')
+            ->setSubPath($this->getPath($readme)));
 
         yield $main;
     }

@@ -3,6 +3,7 @@ maps_perm = Maps
 maps_page_demo = Playground
 maps_page_themes = Themes
 maps_page_regions = Regions
+maps_page_readme = Readme
 maps_page_settings = Settings
 
 maps_csrf = The form has expired. Please submit it again.
