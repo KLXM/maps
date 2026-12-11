@@ -1000,6 +1000,241 @@ label.vm-legend-item {
 }
 
 /* =============================================================================
+   Filter, search, "near me" (attributes marker-filter, marker-search, marker-near) and the visible text
+   alternative: below the map, page colours (inherit) like the marker list
+   ============================================================================= */
+.vm-marker-tools,
+.vm-text-alt {
+    color: inherit;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.vm-marker-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0 0;
+}
+
+.vm-marker-tools-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.vm-marker-tools-row:empty {
+    display: none;
+}
+
+.vm-marker-search {
+    display: flex;
+    flex: 1 1 220px;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.vm-marker-search-label {
+    font-weight: 600;
+}
+
+.vm-marker-search-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.vm-marker-search-input::placeholder {
+    color: inherit;
+    opacity: .7;
+}
+
+.vm-marker-near,
+.vm-marker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.vm-marker-chip {
+    min-height: 32px;
+    padding: 4px 10px 4px 8px;
+}
+
+.vm-marker-near:hover,
+.vm-marker-chip:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.vm-marker-near[aria-pressed="true"] {
+    background: color-mix(in srgb, currentColor 20%, transparent);
+    box-shadow: inset 0 0 0 1px currentColor;
+    font-weight: 600;
+}
+
+/* switched-off category: struck through and faded, still readable (contrast of the text stays) */
+.vm-marker-chip[aria-pressed="false"] {
+    border-style: dashed;
+    text-decoration: line-through;
+}
+
+.vm-marker-chip[aria-pressed="false"] .vm-marker-chip-symbol {
+    opacity: .4;
+}
+
+.vm-marker-near.vm-locating svg {
+    animation: vm-spin 1s linear infinite;
+}
+
+@keyframes vm-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vm-marker-near.vm-locating svg { animation: none; }
+}
+
+.vm-marker-chip-symbol {
+    display: inline-flex;
+}
+
+.vm-marker-chip-symbol .vm-symbol {
+    display: block;
+    overflow: visible;
+}
+
+.vm-marker-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.vm-marker-tools-status {
+    margin: 0;
+    font-size: 13px;
+}
+
+.vm-marker-tools input:focus-visible,
+.vm-marker-tools button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.vm-marker-list-distance {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.vm-marker-list-empty {
+    padding: 8px 12px;
+}
+
+.vm-text-alt {
+    margin: 12px 0 0;
+}
+
+.vm-text-alt-heading {
+    margin: 0 0 8px;
+    color: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.vm-text-alt-items {
+    margin: 0;
+    padding-left: 1.2em;
+}
+
+.vm-text-alt-items li + li {
+    margin-top: 4px;
+}
+
+.vm-text-alt a {
+    color: inherit;
+}
+
+/* export button: icon drawn with currentColor, centred like the fullscreen button */
+:is(vectormap, vector-map) .maplibregl-ctrl-group .vm-export-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+:is(vectormap, vector-map) .vm-export-btn[aria-busy="true"] {
+    cursor: progress;
+    opacity: .6;
+}
+
+/* copy of the map for printing (vmBeforePrint), only in print */
+.vm-print-canvas {
+    display: none;
+}
+
+@media print {
+    vector-map,
+    vectormap {
+        break-inside: avoid;
+        box-shadow: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .vm-print-canvas {
+        display: block;
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+    }
+
+    /* buttons and inputs make no sense on paper; the attribution stays */
+    :is(vector-map, vectormap) .maplibregl-ctrl-group,
+    :is(vector-map, vectormap) .maplibregl-ctrl-attrib-button,
+    .vm-locate-widget,
+    .vm-satellite-widget,
+    .vm-marker-proxy,
+    .vm-marker-tools,
+    .vm-legend-check {
+        display: none !important;
+    }
+
+    :is(vector-map, vectormap) .maplibregl-ctrl-attrib {
+        display: block !important;
+        background: #fff !important;
+        color: #000 !important;
+    }
+
+    :is(vector-map, vectormap) .maplibregl-ctrl-attrib-inner {
+        display: block !important;
+    }
+
+    .vm-marker-list-items {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .vm-marker-list-item {
+        break-inside: avoid;
+    }
+}
+
+/* =============================================================================
    Control presets (attribute controls-style)
    ============================================================================= */
 vectormap.vm-controls-style-soft,

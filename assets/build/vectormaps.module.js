@@ -39,6 +39,19 @@
  *   cluster                    cluster always; cluster="off" never; cluster="100" from 100 markers on
  *                              (default: from 50 markers on)
  *   marker-list                accessible list of all markers below the map, kept in sync (click → map + popup)
+ *   marker-filter              category toggles (buttons with symbol and count) above the list; shares the state with
+ *                              the legend toggles
+ *   marker-search              text search over title, address, category and popup text (all words, case and accents
+ *                              ignored); filters markers, clusters, legend counts stay; marker-search-placeholder="…"
+ *   marker-near                button "near me": browser geolocation (no request to a server), sorts the marker list by
+ *                              distance and shows the distances, fits the view to the position and the nearest places
+ *   text-alternative="sr|visible|off"   list of the places (title, category, address or coordinates, link) after the
+ *                              map: sr (default; visually hidden, for screen readers), visible, off. Without the
+ *                              attribute it is off when marker-list is set (the list already is the alternative)
+ *   export="png"               button "save map as image": PNG with the attribution bar (export-position, export-filename)
+ *                              Keyboard on the map: Tab reaches the places, arrow keys/Home/End move between them, Enter
+ *                              opens the popup (focus inside), Esc closes it and returns the focus; popups opened by
+ *                              mouse are announced in a live region. Printing replaces the WebGL canvas with a copy.
  *
  *   geojson="URL or inline JSON"   GeoJSON source. Same-origin URLs (relative, /media/…) are fetched directly, other
  *                              hosts through the proxy (PHP whitelist). Points (Point/MultiPoint) become markers
@@ -65,7 +78,7 @@
  *   el.setMarkers(markers)              replace the markers (array as in the markers attribute)
  *   el.getMarkers()                     normalized markers [{index,lat,lng,title,popup,color,…}]
  *   el.openMarker(index)                show a marker (zoom in, fan out close neighbours, open its popup);
- *                                       returns a Promise<boolean> (false: unknown or hidden by the legend)
+ *                                       returns a Promise<boolean> (false: unknown or hidden by legend/filter/search)
  *   el.rebuild()                        build the map again from the current attributes (also VectorMaps.rebuild(el))
  *   el.reloadGeoJson()                  load the GeoJSON sources again
  *   el.setThemeColors(light, dark?)     set inline theme colours (objects or null)
@@ -152,6 +165,25 @@ const VM_DEFAULT_I18N = {
     legend_status: '{count} von {total} Orten sichtbar',
     category_other: 'Sonstige',
     popup_label: 'Details',
+
+    // filter, search, near me, text alternative, export
+    marker_tools: 'Orte filtern',
+    marker_filter: 'Nach Kategorie filtern',
+    marker_search: 'Orte durchsuchen',
+    marker_search_placeholder: 'Name oder Adresse …',
+    marker_search_none: 'Keine passenden Orte',
+    marker_near: 'In meiner Nähe',
+    marker_near_active: 'Nach Entfernung sortiert, nächster Ort: {title} ({distance})',
+    marker_near_off: 'Ursprüngliche Reihenfolge',
+    marker_distance: '{distance} entfernt',
+    text_alternative: 'Orte auf der Karte als Liste',
+    coordinates: 'Koordinaten: {coords}',
+    text_alternative_more: '… und {count} weitere Orte',
+    popup_opened: 'Geöffnet: {title}',
+    export_png: 'Karte als Bild speichern (PNG)',
+    export_done: 'Bild gespeichert',
+    export_failed: 'Die Karte konnte nicht gespeichert werden.',
+    export_filename: 'karte',
 
     // route planner
     route_plan: 'Route planen',
@@ -887,6 +919,80 @@ function vmResolveDataUrl(url, origin, proxyUrl) {
     }
 }
 
+/* --- marker search, distance sorting, export formats (attributes marker-search, marker-near, export) --- */
+
+/** Text for comparisons: lower case, without diacritics (ä → a, é → e), whitespace collapsed */
+function vmFoldText(text) {
+    return String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Does a marker match a search query? Every word of the query must occur in the title, address, category (key or
+ * label) or the plain text of the popup. Empty query → true.
+ * @param {object} m normalized marker
+ * @param {string} query
+ * @param {string} [categoryLabel] label of the marker's category
+ */
+function vmMarkerMatches(m, query, categoryLabel = '') {
+    const words = vmFoldText(query).split(' ').filter(Boolean);
+    if (!words.length) return true;
+    const hay = vmFoldText([m.title, m.address, m.category, categoryLabel, m.popup ? vmPlainText(m.popup) : ''].filter(Boolean).join(' '));
+    return words.every((w) => hay.includes(w));
+}
+
+/**
+ * Markers sorted by distance to an origin ({lat, lng}); stable for equal distances.
+ * @returns {Array<{marker: object, meters: number}>}
+ */
+function vmSortByDistance(markers, origin) {
+    return markers
+        .map((marker, i) => ({ marker, meters: vmDistanceMeters(origin, marker), i }))
+        .sort((a, b) => (a.meters - b.meters) || (a.i - b.i))
+        .map(({ marker, meters }) => ({ marker, meters }));
+}
+
+/** Distance for people: "350 m", "1,2 km", "12 km" (number format of the language) */
+function vmFormatDistance(meters, lang = 'de') {
+    const m = Math.max(0, Number(meters) || 0);
+    const fmt = (value, digits) => {
+        try {
+            return new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
+        } catch (_) {
+            return value.toFixed(digits);
+        }
+    };
+    if (m < 1000) return fmt(Math.round(m / 10) * 10, 0) + ' m';
+    if (m < 10000) return fmt(m / 1000, 1) + ' km';
+    return fmt(Math.round(m / 1000), 0) + ' km';
+}
+
+/** Coordinates as text (text alternative): "51.43400, 6.76250" */
+function vmFormatCoords(lat, lng) {
+    return Number(lat).toFixed(5) + ', ' + Number(lng).toFixed(5);
+}
+
+/**
+ * Export formats of the attribute export: "" (bare attribute) → png; unknown words are dropped, "false" → none.
+ * @param {string|null} attr
+ * @returns {string[]}
+ */
+function vmParseExportFormats(attr) {
+    if (attr === null || attr === undefined || String(attr).trim().toLowerCase() === 'false') return [];
+    let list = String(attr).toLowerCase().split(/[\s,]+/).filter(Boolean);
+    if (!list.length) list = ['png'];
+    return [...new Set(list)].filter((f) => f === 'png');
+}
+
+/** Mode of the text alternative (attribute text-alternative): sr (default) | visible | off */
+function vmTextAlternativeMode(attr, hasMarkerList) {
+    const v = String(attr ?? '').trim().toLowerCase();
+    if (v === 'off' || v === 'false' || v === 'none') return 'off';
+    if (v === 'visible') return 'visible';
+    // the marker list already is an accessible list of the places
+    if (hasMarkerList && attr === null) return 'off';
+    return 'sr';
+}
+
 /* #endregion pure helpers -------------------------------------------------------------------------------------------- */
 
 /* ---------- Picker (native <dialog>, top layer) ---------- */
@@ -1429,6 +1535,9 @@ function vmOpenPicker(input, options = {}) {
      legend / legend="static"   legend of the categories (toggles / without toggles), legend-position
      cluster | cluster="off" | cluster="100"   clustering (default: from 50 markers on)
      marker-list                list of all markers below the map
+     marker-filter / marker-search / marker-near   category toggles, text search, "near me" sorting (marker list)
+     text-alternative="sr|visible|off"   list of the places for screen readers (default sr)
+     export="png"               button "save map as image" (export-position, export-filename)
      fit-bounds="false"         keep center/zoom instead of fitting markers/GeoJSON
      show-satellite             satellite toggle (ESRI World Imagery)
      route-from / route-to      route start/destination (coordinates or address)
@@ -2863,10 +2972,12 @@ function vmObserveDynamicAttributes(el) {
         'info-html', 'info-position', 'info-offset', 'info-class', 'info-visible', 'info-closable',
         'dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style',
         'markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position',
+        'marker-filter', 'marker-search', 'marker-near', 'text-alternative',
         'geojson', 'geojson-sources', 'geojson-map', 'geojson-filter', 'geojson-refresh', 'geojson-popup', 'geojson-color', 'geojson-opacity',
     ]);
     const appearanceAttrs = new Set(['dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style']);
-    const markerAttrs = new Set(['markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position']);
+    const markerAttrs = new Set(['markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position',
+        'marker-filter', 'marker-search', 'marker-near', 'text-alternative']);
 
     const observer = new MutationObserver((mutations) => {
         mutations.forEach((m) => {
@@ -3108,6 +3219,12 @@ function vmBuildMap(el) {
 
     if (el.hasAttribute('locate')) {
         vmAddLocateButton(el, map);
+    }
+
+    // export="png": save the map as image (with attribution)
+    const exportFormats = vmParseExportFormats(el.getAttribute('export'));
+    if (exportFormats.length) {
+        map.addControl(new VMExportControl(el, exportFormats), vmNormalizeControlPosition(el.getAttribute('export-position'), controlsPos));
     }
 
     if (el.hasAttribute('show-satellite')) {
@@ -3370,6 +3487,7 @@ function vmBindPopupA11y(marker, popup, el = null) {
                 requestAnimationFrame(() => closeBtn.focus());
             }
         }
+        if (!openedViaKeyboard && el) vmAnnounce(el, vmT('popup_opened', { title: popupEl.getAttribute('aria-label') || vmT('marker') }));
     });
 
     popup.on('close', () => {
@@ -3690,7 +3808,9 @@ function vmSetMarkerData(el, map, initial) {
     const state = el._vmMarkers;
     const cats = vmParseCategories(el);
     const items = vmCollectMarkerItems(el);
-    const visible = items.filter((m) => !state.hidden.has(vmLegendKey(m, cats)));
+    // legend/filter toggles and the search (marker-search) decide what is shown – markers, clusters and list alike
+    const query = state.query || '';
+    const visible = items.filter((m) => !state.hidden.has(vmLegendKey(m, cats)) && vmMarkerMatches(m, query, vmCategoryLabel(m, cats)));
     state.items = items;
     state.visible = visible;
     state.cats = cats;
@@ -3748,8 +3868,10 @@ function vmSetMarkerData(el, map, initial) {
         map.getSource(state.src).setData(data);
     }
     vmBindMarkerHandlers(el, map);
+    vmRenderMarkerTools(el);
     vmRenderLegend(el);
     vmRenderMarkerList(el);
+    vmRenderTextAlternative(el);
 
     if (initial && visible.length > 1 && el.getAttribute('fit-bounds') !== 'false') vmFitMarkerBounds(map, visible);
     vmQueueMarkerDomSync(el);
@@ -3799,6 +3921,7 @@ function vmRefreshMarkerColors(el) {
     el.style.setProperty('--vm-marker-ring', pal.ring);
     // the legend carries inline SVG with the palette colours
     vmRenderLegend(el, true);
+    vmRenderMarkerTools(el, true);
 }
 
 function vmBindMarkerHandlers(el, map) {
@@ -3944,6 +4067,8 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, sym = 
         if (state.deferred && !state.spider) vmQueueMarkerRefresh(el);
     });
     if (focus) requestAnimationFrame(() => (closeBtn || popupEl).focus({ preventScroll: true }));
+    // opened by mouse or from code: the focus stays, so screen readers hear it from the live region
+    else vmAnnounce(el, vmT('popup_opened', { title: label }));
     el.dispatchEvent(new CustomEvent('vectormap:markeropen', {
         bubbles: true,
         detail: { marker: members.length === 1 ? Object.assign({}, members[0]) : null, markers: members.map((m) => Object.assign({}, m)) },
@@ -4033,6 +4158,7 @@ function vmSpiderfy(el, center, groups, viaKeyboard) {
             btn.innerHTML = vmSymbolSvg(sym, pal, members.length, iconUrl);
         }
         const anchor = custom ? (first.anchor || 'bottom') : sym.anchor;
+        btn.addEventListener('keydown', (e) => vmMoveFocusByKey(e, [...container.querySelectorAll('.vm-spider-pin')]));
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const popup = vmOpenGroupPopup(el, g, [pos.lng, pos.lat], { focus: e.detail === 0, trigger: btn, sym: custom ? { w: 30, h: 30, anchor } : sym });
@@ -4169,6 +4295,8 @@ function vmCreateProxy(el, item) {
         }
         btn.addEventListener('click', (e) => { e.stopPropagation(); vmActivateGroup(el, p.g, e.detail === 0, btn); });
     }
+    // arrow keys, Home, End: next/previous place (reading order), Enter opens, Esc closes (element handler)
+    btn.addEventListener('keydown', (e) => vmMarkerProxyKeydown(el, e));
     return new maplibregl.Marker({ element: btn, anchor }).setLngLat([item.lng, item.lat]).addTo(map);
 }
 
@@ -4234,8 +4362,7 @@ function vmRenderLegend(el, recolor = false) {
             });
         }
         if (overlay) el.appendChild(wrap);
-        else if (el._vmMarkerList) el._vmMarkerList.before(wrap);
-        else el.after(wrap);
+        else vmPlaceBelow(el, wrap, VM_BELOW_ORDER.legend);
         el._vmLegend = wrap;
         recolor = true;
     }
@@ -4265,9 +4392,8 @@ function vmRenderMarkerList(el) {
         const headingId = 'vm-ml-' + Math.random().toString(36).slice(2, 8);
         wrap.setAttribute('aria-labelledby', headingId);
         wrap.innerHTML = '<h2 class="vm-marker-list-heading" id="' + headingId + '"></h2><ol class="vm-marker-list-items"></ol>';
-        // below the map (and below a legend that sits below the map); it follows the page colours
-        const legendBelow = el._vmLegend && !el._vmLegend.classList.contains('vm-legend--overlay');
-        (legendBelow ? el._vmLegend : el).after(wrap);
+        // below the map (after tools and legend below the map); it follows the page colours
+        vmPlaceBelow(el, wrap, VM_BELOW_ORDER.list);
         el._vmMarkerList = wrap;
         wrap.addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-vm-index]');
@@ -4278,10 +4404,15 @@ function vmRenderMarkerList(el) {
     wrap.querySelector('.vm-marker-list-heading').textContent = vmT('marker_list') + ' (' + vmT('marker_list_count', { count: visible.length }) + ')';
     const ol = wrap.querySelector('.vm-marker-list-items');
     const fallback = (m) => vmT('marker_fallback', { n: m.index + 1 });
-    ol.innerHTML = visible.map((m) => '<li><button type="button" class="vm-marker-list-item" data-vm-index="' + m.index + '">'
+    // "near me": nearest first, with the distance
+    const rows = state.origin ? vmSortByDistance(visible, state.origin) : visible.map((marker) => ({ marker, meters: null }));
+    const lang = vmLang();
+    ol.innerHTML = rows.map(({ marker: m, meters }) => '<li><button type="button" class="vm-marker-list-item" data-vm-index="' + m.index + '">'
         + '<span class="vm-marker-list-title">' + vmEscapeHtml(vmMarkerName(m, fallback(m))) + '</span>'
         + (m.address && m.title ? '<span class="vm-marker-list-address">' + vmEscapeHtml(m.address) + '</span>' : '')
-        + '</button></li>').join('');
+        + (meters !== null ? '<span class="vm-marker-list-distance">' + vmEscapeHtml(vmT('marker_distance', { distance: vmFormatDistance(meters, lang) })) + '</span>' : '')
+        + '</button></li>').join('')
+        || '<li class="vm-marker-list-empty">' + vmEscapeHtml(vmT('marker_search_none')) + '</li>';
 }
 
 function vmMarkListActive(el, indices) {
@@ -4338,6 +4469,426 @@ function vmFitMarkerBounds(map, markers) {
     const bounds = markers.reduce((b, m) => b.extend([m.lng, m.lat]), new maplibregl.LngLatBounds(first, first));
     vmFitBounds(map, bounds, { padding: 60, maxZoom: 16, duration: 500 });
 }
+
+/* --- below the map: fixed order of the generated blocks (tools, legend, list, text alternative) --- */
+
+const VM_BELOW_ORDER = { tools: 10, legend: 20, list: 30, alt: 40 };
+
+/** Insert a generated block after the element, behind the blocks with a lower order */
+function vmPlaceBelow(el, node, order) {
+    node._vmBelowOrder = order;
+    let ref = el;
+    while (ref.nextElementSibling && ref.nextElementSibling._vmBelowOrder !== undefined && ref.nextElementSibling._vmBelowOrder < order) {
+        ref = ref.nextElementSibling;
+    }
+    ref.after(node);
+}
+
+/* --- live region: announcements for screen readers (popup opened, filter results, export) --- */
+
+function vmAnnounce(el, text) {
+    let live = el._vmLive;
+    if (!live || !live.isConnected) {
+        live = document.createElement('p');
+        live.className = 'vm-sr-only vm-live';
+        live.setAttribute('role', 'status');
+        live.setAttribute('aria-live', 'polite');
+        el.appendChild(live);
+        el._vmLive = live;
+    }
+    // clear first, so the same text is announced again
+    live.textContent = '';
+    clearTimeout(el._vmLiveTimer);
+    el._vmLiveTimer = setTimeout(() => { live.textContent = text; }, 60);
+}
+
+/* --- keyboard: arrow keys between marker buttons (proxies, fanned-out pins) --- */
+
+/** Arrow keys / Home / End move the focus within nodes; true when handled */
+function vmMoveFocusByKey(e, nodes) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return false;
+    const i = nodes.indexOf(e.currentTarget);
+    if (i < 0 || !nodes.length) return false;
+    let next;
+    switch (e.key) {
+        case 'ArrowRight': case 'ArrowDown': next = (i + 1) % nodes.length; break;
+        case 'ArrowLeft': case 'ArrowUp': next = (i - 1 + nodes.length) % nodes.length; break;
+        case 'Home': next = 0; break;
+        case 'End': next = nodes.length - 1; break;
+        default: return false;
+    }
+    // the map would pan on arrow keys (MapLibre listens on the canvas container)
+    e.preventDefault();
+    e.stopPropagation();
+    nodes[next].focus({ preventScroll: true });
+    return true;
+}
+
+function vmMarkerProxyKeydown(el, e) {
+    const map = el._vmMap;
+    if (!map) return;
+    const host = map.getCanvasContainer();
+    const nodes = [...host.children].filter((n) => n.matches('.vm-marker-proxy, .vm-marker-custom'));
+    vmMoveFocusByKey(e, nodes);
+}
+
+/* --- filter, search and "near me" (attributes marker-filter, marker-search, marker-near) --- */
+
+function vmFlagAttr(el, name) {
+    return el.hasAttribute(name) && el.getAttribute(name) !== 'false';
+}
+
+/** Label of a marker's category (for the search) */
+function vmCategoryLabel(m, cats) {
+    const key = vmLegendKey(m, cats);
+    return key && cats && cats[key] && cats[key].label ? String(cats[key].label) : '';
+}
+
+/** Re-filter after search/filter changes; status for screen readers */
+function vmApplyMarkerFilter(el, { fit = false } = {}) {
+    const state = el._vmMarkers;
+    const map = el._vmMap;
+    if (!state || !map) return;
+    vmSetMarkerData(el, map, false);
+    const count = state.visible.length;
+    vmAnnounce(el, count ? vmT('legend_status', { count, total: state.items.length }) : vmT('marker_search_none'));
+    // results outside the view: show them all
+    if (fit && count) {
+        const bounds = map.getBounds();
+        if (!state.visible.every((m) => bounds.contains([m.lng, m.lat]))) {
+            if (count === 1) vmMoveCamera(map, { center: [state.visible[0].lng, state.visible[0].lat], zoom: Math.max(map.getZoom(), 13), duration: 500 });
+            else vmFitMarkerBounds(map, state.visible);
+        }
+    }
+}
+
+const VM_NEAR_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>';
+
+function vmRenderMarkerTools(el, recolor = false) {
+    const state = el._vmMarkers;
+    const wantFilter = vmFlagAttr(el, 'marker-filter');
+    const wantSearch = vmFlagAttr(el, 'marker-search');
+    const wantNear = vmFlagAttr(el, 'marker-near');
+    if (!state || !(wantFilter || wantSearch || wantNear)) {
+        if (el._vmTools) { el._vmTools.remove(); el._vmTools = null; }
+        return;
+    }
+    const entries = wantFilter ? vmLegendEntries(el) : [];
+    const signature = [wantFilter, wantSearch, wantNear, entries.map((e) => e.key).join('\u0001')].join('|');
+    let wrap = el._vmTools;
+    if (wrap && wrap._vmSignature !== signature) { wrap.remove(); wrap = el._vmTools = null; }
+    if (!wrap) {
+        const id = 'vm-mt-' + Math.random().toString(36).slice(2, 8);
+        wrap = document.createElement('div');
+        wrap.className = 'vm-marker-tools';
+        wrap.setAttribute('role', 'search');
+        wrap.setAttribute('aria-label', vmT('marker_tools'));
+        wrap.innerHTML = '<div class="vm-marker-tools-row">'
+            + (wantSearch ? '<label class="vm-marker-search" for="' + id + '-q"><span class="vm-marker-search-label"></span>'
+                + '<input type="search" class="vm-marker-search-input" id="' + id + '-q" autocomplete="off" spellcheck="false"></label>' : '')
+            + (wantNear ? '<button type="button" class="vm-marker-near" aria-pressed="false">' + VM_NEAR_ICON + '<span></span></button>' : '')
+            + '</div>'
+            + (wantFilter ? '<div class="vm-marker-filter" role="group" aria-label="' + vmEscapeHtml(vmT('marker_filter')) + '">'
+                + entries.map((e) => '<button type="button" class="vm-marker-chip" data-vm-cat="' + vmEscapeHtml(e.key) + '" aria-pressed="true">'
+                    + '<span class="vm-marker-chip-symbol"></span><span class="vm-marker-chip-label"></span></button>').join('')
+                + '</div>' : '')
+            + '<p class="vm-marker-tools-status" aria-hidden="true"></p>';
+        wrap._vmSignature = signature;
+        const input = wrap.querySelector('.vm-marker-search-input');
+        if (input) {
+            wrap.querySelector('.vm-marker-search-label').textContent = vmT('marker_search');
+            input.placeholder = el.getAttribute('marker-search-placeholder') || vmT('marker_search_placeholder');
+            input.value = state.query || '';
+            input.addEventListener('input', () => {
+                clearTimeout(el._vmSearchTimer);
+                el._vmSearchTimer = setTimeout(() => {
+                    state.query = input.value;
+                    vmApplyMarkerFilter(el, { fit: true });
+                }, 250);
+            });
+            // Esc empties the field (native for type=search in some browsers only)
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && input.value) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    input.value = '';
+                    state.query = '';
+                    vmApplyMarkerFilter(el);
+                }
+            });
+        }
+        const near = wrap.querySelector('.vm-marker-near');
+        if (near) {
+            near.querySelector('span').textContent = vmT('marker_near');
+            near.addEventListener('click', () => vmToggleNearMe(el, near));
+        }
+        wrap.addEventListener('click', (e) => {
+            const chip = e.target.closest('.vm-marker-chip');
+            if (!chip) return;
+            const key = chip.getAttribute('data-vm-cat');
+            if (state.hidden.has(key)) state.hidden.delete(key); else state.hidden.add(key);
+            vmApplyMarkerFilter(el);
+        });
+        vmPlaceBelow(el, wrap, VM_BELOW_ORDER.tools);
+        el._vmTools = wrap;
+        recolor = true;
+    }
+    const pal = vmMarkerPalette(el);
+    const iconUrl = (u) => vmDataUrl(u);
+    const small = (sym) => Object.assign({}, sym, { w: Math.round((sym.w * 18) / sym.h), h: 18 });
+    entries.forEach((e) => {
+        const chip = [...wrap.querySelectorAll('.vm-marker-chip')].find((n) => n.getAttribute('data-vm-cat') === e.key);
+        if (!chip) return;
+        chip.querySelector('.vm-marker-chip-label').textContent = vmT('legend_item', { label: e.label, count: e.count });
+        if (recolor) chip.querySelector('.vm-marker-chip-symbol').innerHTML = vmSymbolSvg(small(e.sym), pal, 1, iconUrl);
+        chip.setAttribute('aria-pressed', state.hidden.has(e.key) ? 'false' : 'true');
+    });
+    // visible count for sighted users (screen readers get the live region)
+    const status = wrap.querySelector('.vm-marker-tools-status');
+    const filtered = (state.visible || []).length !== state.items.length;
+    status.textContent = filtered ? ((state.visible || []).length ? vmT('legend_status', { count: state.visible.length, total: state.items.length }) : vmT('marker_search_none')) : '';
+    status.hidden = !filtered;
+}
+
+/** Show the own position on the map (one marker per map, moved on later calls) */
+function vmShowUserMarker(el, map, lng, lat) {
+    if (el._vmUserMarker) {
+        el._vmUserMarker.setLngLat([lng, lat]);
+        return;
+    }
+    const userMarker = new maplibregl.Marker({ color: '#2b7095' })
+        .setLngLat([lng, lat])
+        .setPopup(new maplibregl.Popup({ focusAfterOpen: false }).setText(vmT('your_location')))
+        .addTo(map);
+    vmBindPopupA11y(userMarker, userMarker.getPopup(), el);
+    el._vmUserMarker = userMarker;
+}
+
+/** "Near me": locate (browser only, no request), sort the list by distance, show the nearest places */
+function vmToggleNearMe(el, btn) {
+    const state = el._vmMarkers;
+    const map = el._vmMap;
+    if (!state || !map) return;
+    if (state.origin) {
+        state.origin = null;
+        btn.setAttribute('aria-pressed', 'false');
+        vmRenderMarkerList(el);
+        vmAnnounce(el, vmT('marker_near_off'));
+        return;
+    }
+    if (!navigator.geolocation) { vmAnnounce(el, vmT('locate_unsupported')); return; }
+    btn.classList.add('vm-locating');
+    btn.setAttribute('aria-busy', 'true');
+    vmAnnounce(el, vmT('nearby_locating'));
+    navigator.geolocation.getCurrentPosition((pos) => {
+        btn.classList.remove('vm-locating');
+        btn.removeAttribute('aria-busy');
+        if (!el._vmMap) return;
+        const origin = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        state.origin = origin;
+        btn.setAttribute('aria-pressed', 'true');
+        vmShowUserMarker(el, map, origin.lng, origin.lat);
+        vmRenderMarkerList(el);
+        const sorted = vmSortByDistance(state.visible || [], origin);
+        if (sorted.length) {
+            const nearest = sorted[0];
+            vmAnnounce(el, vmT('marker_near_active', {
+                title: vmMarkerName(nearest.marker, vmT('marker_fallback', { n: nearest.marker.index + 1 })),
+                distance: vmFormatDistance(nearest.meters, vmLang()),
+            }));
+            // own position and the three nearest places
+            const pts = [origin, ...sorted.slice(0, 3).map((s) => s.marker)];
+            vmFitMarkerBounds(map, pts);
+        } else {
+            vmMoveCamera(map, { center: [origin.lng, origin.lat], zoom: 14, duration: 800 });
+        }
+    }, () => {
+        btn.classList.remove('vm-locating');
+        btn.removeAttribute('aria-busy');
+        vmAnnounce(el, vmT('locate_failed'));
+    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+}
+
+/* --- text alternative (attribute text-alternative): list of the places for screen readers or visible --- */
+
+const VM_TEXT_ALT_LIMIT = 500;
+
+function vmRenderTextAlternative(el) {
+    const state = el._vmMarkers;
+    const mode = state ? vmTextAlternativeMode(el.getAttribute('text-alternative'), el.hasAttribute('marker-list')) : 'off';
+    const items = state ? (state.visible || state.items) : [];
+    if (mode === 'off' || !state || !state.items.length) {
+        if (el._vmTextAlt) { el._vmTextAlt.remove(); el._vmTextAlt = null; }
+        return;
+    }
+    let wrap = el._vmTextAlt;
+    if (!wrap) {
+        const headingId = 'vm-ta-' + Math.random().toString(36).slice(2, 8);
+        wrap = document.createElement('section');
+        wrap.setAttribute('aria-labelledby', headingId);
+        wrap.innerHTML = '<h2 class="vm-text-alt-heading" id="' + headingId + '"></h2><ul class="vm-text-alt-items"></ul>';
+        vmPlaceBelow(el, wrap, VM_BELOW_ORDER.alt);
+        el._vmTextAlt = wrap;
+    }
+    wrap.className = 'vm-text-alt' + (mode === 'sr' ? ' vm-sr-only' : '');
+    wrap.querySelector('.vm-text-alt-heading').textContent = vmT('text_alternative') + ' (' + vmT('marker_list_count', { count: items.length }) + ')';
+    const cats = state.cats;
+    const t = vmI18n();
+    const rows = items.slice(0, VM_TEXT_ALT_LIMIT).map((m) => {
+        const name = vmMarkerName(m, vmT('marker_fallback', { n: m.index + 1 }));
+        const cat = vmLegendKey(m, cats) ? (vmCategoryLabel(m, cats) || m.category) : '';
+        return '<li><strong>' + vmEscapeHtml(name) + '</strong>'
+            + (cat ? ' <span class="vm-text-alt-cat">(' + vmEscapeHtml(cat) + ')</span>' : '')
+            + '<br>' + vmEscapeHtml(m.address || vmT('coordinates', { coords: vmFormatCoords(m.lat, m.lng) }))
+            + (m.url ? '<br><a href="' + vmEscapeHtml(m.url) + '">' + vmEscapeHtml(t.website) + ': ' + vmEscapeHtml(name) + '</a>' : '')
+            + '</li>';
+    });
+    if (items.length > VM_TEXT_ALT_LIMIT) rows.push('<li>' + vmEscapeHtml(vmT('text_alternative_more', { count: items.length - VM_TEXT_ALT_LIMIT })) + '</li>');
+    wrap.querySelector('.vm-text-alt-items').innerHTML = rows.join('');
+}
+
+/* --- export (attribute export="png") and print --- */
+
+/** Attribution as plain text: the attribution control, otherwise the sources of the style */
+function vmAttributionText(map) {
+    const inner = map.getContainer().querySelector('.maplibregl-ctrl-attrib-inner');
+    let text = inner ? inner.textContent : '';
+    if (!text.trim()) {
+        const sources = (map.getStyle() && map.getStyle().sources) || {};
+        text = [...new Set(Object.values(sources).map((s) => vmPlainText(s.attribution || '')).filter(Boolean))].join(' | ');
+    }
+    return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Wait until tiles and images are loaded (at most a few seconds) */
+function vmWhenMapIdle(map, timeout = 8000) {
+    return new Promise((resolve) => {
+        if (map.loaded() && !map.isMoving()) { resolve(); return; }
+        const timer = setTimeout(resolve, timeout);
+        map.once('idle', () => { clearTimeout(timer); resolve(); });
+        map.triggerRepaint();
+    });
+}
+
+/**
+ * The map as 2D canvas: synchronous redraw, then copy the WebGL canvas in the same task (no preserveDrawingBuffer
+ * needed); with the attribution as a bar below (withAttribution).
+ */
+function vmSnapshotCanvas(el, withAttribution = true) {
+    const map = el._vmMap;
+    const src = map.getCanvas();
+    const w = src.width;
+    const h = src.height;
+    const ratio = src.clientWidth ? w / src.clientWidth : 1;
+    const text = withAttribution ? vmAttributionText(map) : '';
+    const fontPx = Math.round(11 * ratio);
+    const bar = text ? Math.round(fontPx * 2) : 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h + bar;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    map.redraw();
+    ctx.drawImage(src, 0, 0);
+    if (bar) {
+        const dark = !!el._vmDark;
+        ctx.fillStyle = dark ? '#1f2228' : '#ffffff';
+        ctx.fillRect(0, h, w, bar);
+        ctx.fillStyle = dark ? '#e6e9ef' : '#1f2933';
+        ctx.font = fontPx + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.textBaseline = 'middle';
+        const pad = Math.round(8 * ratio);
+        let line = text;
+        while (line.length > 1 && ctx.measureText(line).width > w - pad * 2) line = line.slice(0, -2) + '…';
+        ctx.fillText(line, pad, h + bar / 2);
+    }
+    return canvas;
+}
+
+function vmDownloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** File name without extension: attribute export-filename, otherwise the i18n default */
+function vmExportName(el) {
+    const raw = el.getAttribute('export-filename') || vmT('export_filename');
+    return String(raw).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'map';
+}
+
+async function vmExportPng(el, btn) {
+    const map = el._vmMap;
+    if (!map) return;
+    btn?.setAttribute('aria-busy', 'true');
+    try {
+        await vmWhenMapIdle(map);
+        const canvas = vmSnapshotCanvas(el);
+        const blob = canvas && await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error('no image');
+        vmDownloadBlob(blob, vmExportName(el) + '.png');
+        vmAnnounce(el, vmT('export_done'));
+    } catch (err) {
+        console.warn('[maps] export failed:', err);
+        vmAnnounce(el, vmT('export_failed'));
+    } finally {
+        btn?.removeAttribute('aria-busy');
+    }
+}
+
+const VM_EXPORT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+
+/** Export button(s) as MapLibre control */
+class VMExportControl {
+    constructor(el, formats) { this.el = el; this.formats = formats; }
+    onAdd() {
+        const c = document.createElement('div');
+        c.className = 'maplibregl-ctrl maplibregl-ctrl-group vm-export-ctrl';
+        this.formats.forEach((format) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'vm-export-btn vm-export-btn--' + format;
+            btn.title = vmT('export_' + format);
+            btn.setAttribute('aria-label', vmT('export_' + format));
+            btn.innerHTML = VM_EXPORT_ICON;
+            btn.addEventListener('click', () => vmExportPng(this.el, btn));
+            c.appendChild(btn);
+        });
+        this.container = c;
+        return c;
+    }
+    onRemove() { this.container?.remove(); }
+}
+
+/* print: WebGL canvases often print empty – a 2D copy of each built map replaces them while printing */
+function vmBeforePrint() {
+    VM_ACTIVE_MAPS.forEach((map) => {
+        const el = map._vmEl;
+        if (!el || !el.isConnected || el._vmPrintCanvas) return;
+        try {
+            const canvas = vmSnapshotCanvas(el, false);
+            if (!canvas) return;
+            canvas.className = 'vm-print-canvas';
+            canvas.setAttribute('aria-hidden', 'true');
+            map.getCanvasContainer().appendChild(canvas);
+            el._vmPrintCanvas = canvas;
+        } catch (_) { /* tainted or lost context: print the live canvas */ }
+    });
+}
+function vmAfterPrint() {
+    VM_ACTIVE_MAPS.forEach((map) => {
+        const el = map._vmEl;
+        if (el && el._vmPrintCanvas) { el._vmPrintCanvas.remove(); el._vmPrintCanvas = null; }
+    });
+}
+window.addEventListener('beforeprint', vmBeforePrint);
+window.addEventListener('afterprint', vmAfterPrint);
 
 /**
  * Entfernt eine bestehende Route (Layer, Source, Marker, Badge) von der Karte.
@@ -4843,17 +5394,8 @@ function vmAddLocateButton(el, map) {
                 map.resize();
                 map.stop();
                 vmMoveCamera(map, { center: [longitude, latitude], zoom: 15, duration: 900 });
-                // ein Standort-Marker je Karte – bei erneutem Klick nur verschieben
-                if (el._vmUserMarker) {
-                    el._vmUserMarker.setLngLat([longitude, latitude]);
-                } else {
-                    const userMarker = new maplibregl.Marker({ color: '#2b7095' })
-                        .setLngLat([longitude, latitude])
-                        .setPopup(new maplibregl.Popup({ focusAfterOpen: false }).setText(vmT('your_location')))
-                        .addTo(map);
-                    vmBindPopupA11y(userMarker, userMarker.getPopup(), el);
-                    el._vmUserMarker = userMarker;
-                }
+                // one location marker per map – moved on later clicks
+                vmShowUserMarker(el, map, longitude, latitude);
             },
             () => { btn.classList.remove('vm-locating'); alert(vmI18n().locate_failed); }
         );
@@ -5640,6 +6182,10 @@ function vmDestroyMap(el) {
     if (el._vmObserver) { el._vmObserver.disconnect(); el._vmObserver = null; }
     if (el._vmAbort) { el._vmAbort.abort(); el._vmAbort = null; }
     if (el._vmMarkerList) { el._vmMarkerList.remove(); el._vmMarkerList = null; }
+    if (el._vmTools) { el._vmTools.remove(); el._vmTools = null; }
+    if (el._vmTextAlt) { el._vmTextAlt.remove(); el._vmTextAlt = null; }
+    clearTimeout(el._vmSearchTimer);
+    clearTimeout(el._vmLiveTimer);
     VM_SCHEME_ELEMENTS.delete(el);
     if (el.classList.contains('vm-fs-pseudo')) {
         el.classList.remove('vm-fs-pseudo');
