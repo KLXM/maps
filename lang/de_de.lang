@@ -716,3 +716,9 @@ maps_cache_warm_error_too_many = Zu viele Kacheln – kleineres Gebiet oder weni
 maps_cache_warm_error_style = Der Kartenstil konnte nicht geladen werden oder darf nicht vorab geladen werden.
 maps_cache_warm_error_no_sources = Der Kartenstil hat keine Kacheln, die vorab geladen werden dürfen.
 maps_cache_warm_error_upstream = Der Anbieter antwortet gerade nicht oder bremst – später erneut versuchen.
+
+maps_svg_title = Karte: {0}
+maps_svg_attribution = OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende
+maps_svg_attribution_osm = Grenzen: © OpenStreetMap-Mitwirkende
+maps_svg_attribution_geoboundaries = Ländergrenzen: geoBoundaries (CC BY 4.0)
+maps_svg_regions = Regionen

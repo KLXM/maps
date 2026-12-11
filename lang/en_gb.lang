@@ -716,3 +716,9 @@ maps_cache_warm_error_too_many = Too many tiles – choose a smaller area or few
 maps_cache_warm_error_style = The map style could not be loaded or may not be loaded in advance.
 maps_cache_warm_error_no_sources = The map style has no tiles that may be loaded in advance.
 maps_cache_warm_error_upstream = The provider does not answer or throttles right now – try again later.
+
+maps_svg_title = Map: {0}
+maps_svg_attribution = OpenFreeMap © OpenMapTiles © OpenStreetMap contributors
+maps_svg_attribution_osm = Boundaries: © OpenStreetMap contributors
+maps_svg_attribution_geoboundaries = Country borders: geoBoundaries (CC BY 4.0)
+maps_svg_regions = Regions

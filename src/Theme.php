@@ -19,6 +19,43 @@ final class Theme
         'route_line', 'boundary', 'accent',
     ];
 
+    /**
+     * Colours of the built-in themes – same values as VM_BUILT_IN_THEMES in assets/build/vectormaps.module.js
+     * (ThemeTest compares both). Used by the server-side SVG maps.
+     */
+    public const array BUILT_IN = [
+        'dark' => [
+            'land' => '#16161d', 'water' => '#0a1520', 'green' => '#1a2a18', 'farmland' => '#1e2b1a',
+            'road_major' => '#2a3850', 'road_minor' => '#1e1e2a', 'road_casing' => '#1a1a2a', 'rail' => '#252538',
+            'building' => '#1e1e2e', 'outline' => '#2a2a3a', 'label' => '#b8c8d8', 'label_halo' => '#16161d',
+            'road_label' => '#c8d8e8', 'route_line' => '#4a9cc8',
+        ],
+        'redaxo' => [
+            'land' => '#f2f5f8', 'water' => '#8fc6eb', 'green' => '#9cc388', 'farmland' => '#cfe0b3',
+            'road_major' => '#4b9ad9', 'road_minor' => '#eef3f8', 'road_casing' => '#8fb6d8', 'rail' => '#7a8a99',
+            'building' => '#d8e1ea', 'outline' => '#b8c5d2', 'label' => '#2f3a45', 'label_halo' => '#f8fbff',
+            'road_label' => '#2b4055', 'route_line' => '#3a7fb8',
+        ],
+        'bright' => [
+            'land' => '#f7f4ee', 'water' => '#86c6ff', 'green' => '#8fcf7a', 'farmland' => '#cdebb3',
+            'road_major' => '#f7b955', 'road_minor' => '#fff9ec', 'road_casing' => '#d9bf8b', 'rail' => '#9d8f80',
+            'building' => '#d9d0c3', 'outline' => '#b5aa9a', 'label' => '#2d2b27', 'label_halo' => '#fdfaf3',
+            'road_label' => '#3a342c', 'route_line' => '#1f7bbf',
+        ],
+        'warm' => [
+            'land' => '#f4ead6', 'water' => '#a8c8e0', 'green' => '#9abf6a', 'farmland' => '#cfe8a0',
+            'road_major' => '#e0a048', 'road_minor' => '#e8d8b8', 'road_casing' => '#c89040', 'rail' => '#c09060',
+            'building' => '#d0b88c', 'outline' => '#c0a878', 'label' => '#3c2c18', 'label_halo' => '#f4ead6',
+            'road_label' => '#3c2c18', 'route_line' => '#c05820',
+        ],
+        'mono' => [
+            'land' => '#eeeeee', 'water' => '#c0ccd4', 'green' => '#c4d4c0', 'farmland' => '#dce4d8',
+            'road_major' => '#aaaaaa', 'road_minor' => '#d0d0d0', 'road_casing' => '#888888', 'rail' => '#909090',
+            'building' => '#c4c4c4', 'outline' => '#aaaaaa', 'label' => '#282828', 'label_halo' => '#ffffff',
+            'road_label' => '#222222', 'route_line' => '#444444',
+        ],
+    ];
+
     private const string LAND_LIGHT = '#f2efe9';
     private const string LAND_DARK = '#1b1d22';
     private const string ACCENT_LIGHT = '#2b7095';
@@ -104,6 +141,40 @@ final class Theme
             $partial['customize_outlines'] = $l['customize_outlines'];
         }
         return self::derive($partial);
+    }
+
+    /**
+     * Complete colours of a theme for light or dark, like the component resolves them:
+     *  - array: own colours (theme-colors), dark → darkVariant()
+     *  - built-in theme: its colours, dark → the built-in "dark" (vmDarkBuiltInTheme())
+     *  - custom theme: $custom(name) returns the stored data (colors, dark), dark → its counterpart or darkVariant()
+     *  - anything else: the neutral default (derive([])), dark → darkVariant([])
+     *
+     * @param string|array<string, mixed> $theme
+     * @param (callable(string): ?array<string, mixed>)|null $custom
+     * @return array<string, mixed>
+     */
+    public static function resolve(string|array $theme, bool $dark = false, ?callable $custom = null, int $depth = 0): array
+    {
+        if (is_array($theme)) {
+            return $dark ? self::darkVariant($theme) : self::derive($theme);
+        }
+        if (isset(self::BUILT_IN[$theme])) {
+            return self::derive(self::BUILT_IN[$dark ? 'dark' : $theme]);
+        }
+        $data = '' !== $theme && null !== $custom && $depth < 3 ? $custom($theme) : null;
+        if (is_array($data) && is_array($data['colors'] ?? null)) {
+            if (!$dark) {
+                return self::derive($data['colors']);
+            }
+            $counterpart = is_string($data['dark'] ?? null) ? $data['dark'] : '';
+
+            return '' !== $counterpart && $counterpart !== $theme
+                ? self::resolve($counterpart, false, $custom, $depth + 1)
+                : self::darkVariant($data['colors']);
+        }
+
+        return $dark ? self::darkVariant([]) : self::derive([]);
     }
 
     /** Relative luminance (WCAG 2.x) of a hex colour, 0 … 1; non-hex → 1 */

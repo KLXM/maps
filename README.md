@@ -70,6 +70,7 @@ Die Skripte werden nur auf Seiten geladen, die eine Karte oder einen Picker enth
 - [PHP-API](#php-api)
 - [Formularfeld, Modul, YForm](#formularfeld-modul-yform)
 - [JavaScript-API](#javascript-api)
+- [Karten als SVG (ohne JavaScript)](#karten-als-svg-ohne-javascript)
 - [Geo-Funktionen ohne Karte](#geo-funktionen-ohne-karte)
 - [Ohne REDAXO / statische Seiten](#ohne-redaxo--statische-seiten)
 - [Proxy, Datenschutz, CSP](#proxy-datenschutz-csp)
@@ -87,6 +88,7 @@ Die Skripte werden nur auf Seiten geladen, die eine Karte oder einen Picker enth
 - Viele Orte: Gruppierung ab 50 Markern, Orte an derselben Adresse werden aufgefächert, zugängliche Liste der Orte.
 - GeoJSON von Datei, Medienpool oder fremder Quelle – mit Zuordnung der Eigenschaften, Filter und Aktualisierung.
 - Regionen (Gruppen von Gebieten mit Farben) aus dem Backend.
+- Karten als SVG vom Server: Straßenkarte und Regionen ohne JavaScript – für PDFs, E-Mails und Vorschaubilder.
 - Routen (Auto, Rad, zu Fuß) mit Panel und Abbiegehinweisen, „In Karten-App öffnen“.
 - Umgebungssuche (Overpass), Standort, Vollbild, 3D-Gebäude, Satellit, Infokasten.
 - Koordinaten-Picker als Dialog für jedes Eingabefeld, im Backend und auf der Website.
@@ -500,6 +502,72 @@ Global: `VectorMaps.geocode(query)`, `parseLatLng()`, `proxyUrl(url)`, `deriveTh
 
 Attribute können jederzeit geändert werden (`el.setAttribute('map-style', 'dark')`); die Karte übernimmt sie ohne
 Neuaufbau, wo MapLibre das erlaubt.
+
+## Karten als SVG (ohne JavaScript)
+
+Straßenkarten und Regionen lassen sich auf dem Server als **SVG** zeichnen – ohne JavaScript, ohne Kartenbibliothek im
+Browser. Gedacht für PDFs (dompdf), E-Mails, Vorschaubilder, die erst auf Klick die interaktive Karte laden, und
+Seiten ohne Skripte. Der Browser spricht dabei nie mit Dritten: Die Vektorkacheln (OpenFreeMap, Schema OpenMapTiles)
+holt der Server über den Proxy – mit Positivliste, Cache und Pause bei Störungen –, das fertige SVG liegt eine Woche im
+AddOn-Cache.
+
+```php
+use Klxm\Maps\Maps;
+use Klxm\Maps\Point;
+
+$dom = new Point(50.941278, 6.958281);
+
+// SVG direkt in die Seite (oder in ein PDF)
+echo Maps::static($dom, 15, 800, 450, 'auto', [
+    ['lat' => 50.941278, 'lng' => 6.958281, 'title' => 'Kölner Dom', 'label' => 'Kölner Dom'],
+]);
+
+// als Bild: <img> bzw. <picture> mit dunkler Fassung (prefers-color-scheme)
+echo Maps::staticImage($dom, 15, 800, 450, 'auto', [$dom], ['dark' => 'auto', 'alt' => 'Lage des Doms']);
+
+// nur die Adresse (Endpunkt maps_svg, vom Server signiert)
+$url = Maps::staticUrl($dom, 15, 800, 450, 'redaxo');
+```
+
+`Maps::static(Point $center, int|float $zoom, int $width, int $height, string|array $theme = 'auto', array $markers = [], array $options = [])`
+
+| Parameter / Option | Bedeutung |
+|---|---|
+| `$theme` | `auto` (Standard-Theme der Einstellungen), ein mitgeliefertes (`dark`, `redaxo`, `warm` …) oder eigenes Theme, oder Farben als Array wie bei `theme-colors` – dieselben Farben wie in der interaktiven Karte |
+| `$markers` | `Point` oder `['lat', 'lng', 'title', 'label', 'color', 'url']` – `label` steht sichtbar neben dem Pin, `url` macht den Pin zum Link |
+| `dark` | `true` = dunkle Fassung des Themes; `'auto'` = hell mit dunklen Farben per `prefers-color-scheme` (nur für eigenständige Dateien/Bilder – ein `<style>` im SVG) |
+| `labels` | `false` = ohne Orts-, Straßen- und Gewässernamen |
+| `print` | für dompdf: allgemeine Schrift (`sans-serif`), gerade Linienenden |
+| `language` | Sprache der Namen (`de`, `en` …), sonst die Einstellung, sonst die Ortsnamen |
+| `title` | zugänglicher Name des SVG (`<title>`) |
+
+Gezeichnet wird ein reduzierter Druckstil: Land, Wasser, Grünflächen, Gebäude (ab Zoom 14), Straßen nach Klasse mit
+Randlinie, Bahn, Grenzen, Orts-, Straßen- und Gewässernamen mit Kontrastrand, Marker und der Quellenvermerk
+„OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende“ (Pflicht, steht im Bild und in `<desc>`). Eine Karte mit
+800 × 450 Pixeln ist rund 90–170 KB groß und in etwa 0,1 s gezeichnet (Kacheln im Cache).
+
+**Regionen** einer Gruppe aus dem Backend (Seite Regionen) als zugängliches SVG:
+
+```php
+echo Maps::regionsSvg('deutschland');                                   // SVG
+echo Maps::regionsSvg('deutschland', ['figure' => true, 'width' => 600]); // <figure> mit Liste und Quellenvermerk
+echo '<img src="' . htmlspecialchars(Maps::regionsUrl('deutschland', ['print' => true])) . '" alt="Regionen">';
+```
+
+Jede Region ist ein Link mit ihrem Namen (Flächen mit eigenem Link werden eigene Links), die Namen stehen als Etikett
+an der Stelle mit dem meisten Platz (Pol der Unzugänglichkeit), Flächennamen nur, wo sie hineinpassen. Ohne
+`background` ist das SVG durchsichtig und passt auf helle und dunkle Seiten. Optionen: `width`, `height`, `title`,
+`labels`, `place_labels`, `links`, `background` (Landfarbe des Themes), `theme`, `dark`, `print`, `figure`.
+
+CSP: keine `style`-Attribute, kein Skript; Farben als SVG-Attribute plus Klassen (`vm-svg-region`, `vm-svg-area`,
+`vm-svg-label`, `vm-f-water`, `vm-s-casing` …), die eigenes CSS überschreiben kann. Der Endpunkt `maps_svg` rendert
+nur Adressen, die der Server selbst signiert hat (Schlüssel im Datenordner des AddOns), antwortet mit ETag/304 und
+schickt für das SVG-Dokument eine eigene, strenge CSP.
+
+**dompdf:** `<img src="data:image/svg+xml;base64,…">` mit `print => true` (bzw. die Bild-Adresse). php-svg-lib zeichnet
+keine Kontrastränder an Texten (die Namen stehen ohne Rand, bleiben aber lesbar), kennt nur allgemeine Schriftnamen,
+kein `clip-path` und kein `letter-spacing`; der Druckmodus berücksichtigt das. Drei Karten auf einer Seite brauchen
+rund 0,1 s.
 
 ## Geo-Funktionen ohne Karte
 
