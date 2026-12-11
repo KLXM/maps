@@ -8,6 +8,12 @@ Nachfolger von [vector_maps](https://github.com/FriendsOfREDAXO/vector_maps) fü
 **Kompatibel mit fluid:** Das Element „Karte“ von fluid plus nutzt Maps. Maps läuft aber auch ohne fluid: als Modul,
 als HTML-Tag, aus PHP oder auf statischen Seiten.
 
+| Hell | Dunkel |
+|---|---|
+| ![Karte in den Farben der Website, hell](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-map-light.png) | ![Dieselbe Karte im dunklen Modus](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-map-dark.png) |
+
+*Das Element „Karte“ von fluid plus mit dem Theme „Passend zur Website“ – hell und dunkel.*
+
 ```bash
 composer require klxm/maps
 ```
@@ -182,6 +188,11 @@ Regionen aus dem Backend: `Maps::map()->regions('meine-gruppe')` bzw. `geojson` 
 
 ## Marker, Symbole, viele Orte
 
+![Eigene Pin-Symbole, Farben und Legende](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/pins-legend.png)
+
+![Drei Orte an derselben Adresse in einem Popup](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/stacked-popup.png)
+
+
 ```html
 <vectormap cluster legend marker-list
     categories='{"shop":{"label":"Geschäfte","color":"#c0392b","icon":"shop"},
@@ -236,6 +247,9 @@ als einzelne HTML-Elemente).
 - Mehrere Quellen: `geojson-sources='[{"url":"…","map":{…},"filter":{…},"marker":{"category":"shop"}},{"data":{…}}]'`.
 
 ## Theme aus Website-Farben
+
+![Theme „Dark“ und Kartenstil „Positron“ nebeneinander](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-themes.png)
+
 
 Zwei, drei Farben genügen, der Rest wird abgeleitet (auch eine dunkle Fassung):
 
@@ -353,6 +367,9 @@ Builder (`Maps::map()`, jede Methode gibt den Builder zurück, `render()` oder `
 `->inner()` ist der Inhalt ohne JavaScript (z. B. ein Link zu OpenStreetMap).
 
 ## Formularfeld, Modul, YForm
+
+![Ortsauswahl mit Adresssuche und Kartenstilen](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/picker.png)
+
 
 **Core-Formulare** (Module, eigene Formularklassen):
 
@@ -521,6 +538,15 @@ Schlüssel: `load_frontend` (bool), `default_style`, `default_theme`, `language`
 `cache_ttl` (Tage, 1–365).
 
 ## Backend-Seiten
+
+![Spielwiese: Karte zusammenstellen, Code kopieren](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-playground.png)
+
+![Theme-Editor mit Live-Vorschau im dunklen Backend](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-theme-editor-dark.png)
+
+![Regionen: Gebiete suchen und als Fläche übernehmen](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-regions-dark.png)
+
+![Profile: mitgelieferte, gespeicherte und Profile aus Code](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-profiles.png)
+
 
 - **Spielwiese:** Karte zusammenstellen, HTML- und PHP-Code kopieren, Beispiele.
 - **Themes:** Theme-Editor mit Live-Vorschau.

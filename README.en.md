@@ -8,6 +8,12 @@ Successor to [vector_maps](https://github.com/FriendsOfREDAXO/vector_maps) for R
 **Compatible with fluid:** The "Map" element of fluid plus uses Maps. Maps also works without fluid: as a module,
 as an HTML tag, from PHP or on static pages.
 
+| Light | Dark |
+|---|---|
+| ![Map in the colours of the website, light](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-map-light.png) | ![The same map in dark mode](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-map-dark.png) |
+
+*The "Map" element of fluid plus with the theme "Matching the website" – light and dark.*
+
 ```bash
 composer require klxm/maps
 ```
@@ -182,6 +188,11 @@ Regions from the backend: `Maps::map()->regions('my-group')` or `geojson` with t
 
 ## Markers, icons, many places
 
+![Custom pin icons, colours and legend](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/pins-legend.png)
+
+![Three places at the same address in one popup](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/stacked-popup.png)
+
+
 ```html
 <vectormap cluster legend marker-list
     categories='{"shop":{"label":"Shops","color":"#c0392b","icon":"shop"},
@@ -236,6 +247,9 @@ not as individual HTML elements).
 - Multiple sources: `geojson-sources='[{"url":"…","map":{…},"filter":{…},"marker":{"category":"shop"}},{"data":{…}}]'`.
 
 ## Theme from website colours
+
+![Theme "Dark" and map style "Positron" side by side](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/fluid-themes.png)
+
 
 Two or three colours are enough, the rest is derived (including a dark version):
 
@@ -353,6 +367,9 @@ Builder (`Maps::map()`, every method returns the builder, `render()` or `echo` o
 `->inner()` is the content without JavaScript (e.g. a link to OpenStreetMap).
 
 ## Form field, module, YForm
+
+![Place picker with address search and map styles](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/picker.png)
+
 
 **Core forms** (modules, your own form classes):
 
@@ -521,6 +538,15 @@ Keys: `load_frontend` (bool), `default_style`, `default_theme`, `language`, `pro
 `cache_ttl` (days, 1–365).
 
 ## Backend pages
+
+![Playground: compose a map, copy the code](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-playground.png)
+
+![Theme editor with live preview in the dark backend](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-theme-editor-dark.png)
+
+![Regions: search areas and add them as shapes](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-regions-dark.png)
+
+![Profiles: built-in, saved and profiles from code](https://raw.githubusercontent.com/KLXM/maps/assets/screenshots/backend-profiles.png)
+
 
 - **Playground:** Assemble a map, copy HTML and PHP code, examples.
 - **Themes:** Theme editor with live preview.
