@@ -252,7 +252,7 @@ function vmIsBackend() {
     return !!(window.rex && typeof window.rex === 'object' && 'page' in window.rex);
 }
 
-/** Address search: own endpoint (logged-in users), otherwise Nominatim through the proxy → [{label, lat, lng}] */
+/** Address search: own endpoint (logged-in users), otherwise Nominatim through the proxy → [{label, lat, lng, bounds?}] */
 async function vmGeocode(query, limit = 5) {
     const q = String(query || '').trim();
     if (q === '') return [];
@@ -271,7 +271,12 @@ async function vmGeocode(query, limit = 5) {
             + '&accept-language=' + encodeURIComponent(vmLang()) + '&q=' + encodeURIComponent(q);
         const resp = await fetch(vmProxyUrl(target));
         const data = await resp.json();
-        return (Array.isArray(data) ? data : []).map((r) => ({ label: String(r.display_name || ''), lat: parseFloat(r.lat), lng: parseFloat(r.lon) }))
+        return (Array.isArray(data) ? data : []).map((r) => {
+            const bb = Array.isArray(r.boundingbox) ? r.boundingbox.map(parseFloat) : [];
+            const out = { label: String(r.display_name || ''), lat: parseFloat(r.lat), lng: parseFloat(r.lon) };
+            if (bb.length === 4 && bb.every(Number.isFinite)) out.bounds = { south: bb[0], north: bb[1], west: bb[2], east: bb[3] };
+            return out;
+        })
             .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
     } catch (e) {
         console.warn('[maps] address search failed', e);
@@ -444,7 +449,7 @@ const VM_LOCAL_FLAVORS = ['light', 'dark', 'white', 'grayscale', 'black'];
  * "local:/media/x.pmtiles[:<flavor>]" = same-origin path of a PMTiles file (served by the web server directly).
  */
 function vmParseLocalStyle(style) {
-    const m = /^local:([a-z0-9][a-z0-9_-]{0,59}|\/[^\s:?#]*\.pmtiles)(?::([a-z]+))?$/.exec(String(style || ''));
+    const m = /^local:([a-z0-9][a-z0-9_-]{0,59}|\/(?!\/)[^\s:?#]*\.pmtiles)(?::([a-z]+))?$/.exec(String(style || ''));
     if (!m) return null;
     const flavor = VM_LOCAL_FLAVORS.includes(m[2]) ? m[2] : 'light';
     return { archive: m[1], flavor };

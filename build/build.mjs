@@ -35,6 +35,7 @@ const ownJsFiles = [
     'build/regions-editor.js',
     'build/playground.js',
     'build/profile-builder.js',
+    'build/offline.js',
 ];
 
 const ownCssFiles = [
@@ -43,6 +44,7 @@ const ownCssFiles = [
     'build/regions-editor.css',
     'build/playground.css',
     'build/profile-builder.css',
+    'build/offline.css',
 ];
 
 /**

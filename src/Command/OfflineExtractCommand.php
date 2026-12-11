@@ -14,11 +14,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Extract of an area for a local map on the console – without the time limits of web requests:
  *
- *     bin/console maps:offline-extract duisburg --bbox=6.6,51.33,6.94,51.56 --max-zoom=15
+ *     bin/console maps:offline:extract duisburg --bbox=6.6,51.33,6.94,51.56 --max-zoom=15
  *
  * Source: the newest Protomaps build (default), an https URL of a PMTiles archive or local:<archive>.
  */
-#[AsCommand(name: 'maps:offline-extract', description: 'Extracts an area of a PMTiles archive (default: newest Protomaps build) as local map')]
+#[AsCommand(name: 'maps:offline:extract', description: 'Extracts an area of a PMTiles archive (default: newest Protomaps build) as local map')]
 final class OfflineExtractCommand extends AbstractCommand
 {
     public function __invoke(

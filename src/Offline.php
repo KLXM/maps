@@ -211,6 +211,25 @@ final class Offline
         return $out;
     }
 
+    /** Largest upload PHP accepts (upload_max_filesize, post_max_size) in bytes */
+    public static function uploadLimit(): int
+    {
+        $bytes = static function (string $value): int {
+            $value = trim($value);
+            $n = (int) $value;
+
+            return match (strtolower(substr($value, -1))) {
+                'g' => $n * 1_073_741_824,
+                'm' => $n * 1_048_576,
+                'k' => $n * 1024,
+                default => $n,
+            };
+        };
+        $limits = array_filter([$bytes((string) ini_get('upload_max_filesize')), $bytes((string) ini_get('post_max_size'))], static fn (int $v): bool => $v > 0);
+
+        return [] === $limits ? 0 : min($limits);
+    }
+
     /** Size limit of an extract in bytes (setting offline_max_mb) */
     public static function maxBytes(): int
     {
