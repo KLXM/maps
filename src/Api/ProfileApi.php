@@ -3,6 +3,7 @@
 namespace Klxm\Maps\Api;
 
 use Klxm\Maps\Profile\Profiles;
+use Klxm\Maps\Proxy;
 use Override;
 use Redaxo\Core\ApiFunction\ApiFunction;
 use Redaxo\Core\ApiFunction\AsApiFunction;
@@ -32,7 +33,7 @@ final class ProfileApi extends ApiFunction
         $data = ['name' => $profile->name, 'attributes' => (object) $profile->attributes, 'picker' => (object) $profile->pickerOptions()];
         $etag = '"' . md5((string) json_encode($data)) . '"';
         $headers = ['ETag' => $etag, 'Cache-Control' => 'public, no-cache'];
-        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
             JsonResponse::notModified($headers);
         }
         JsonResponse::send($data, 200, $headers);

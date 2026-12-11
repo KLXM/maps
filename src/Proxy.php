@@ -424,24 +424,20 @@ final class Proxy
         return 'public, max-age=' . min($ttl, 86400) . ', stale-while-revalidate=86400';
     }
 
-    /** Does an If-None-Match header match this ETag? Handles lists, weak validators and "*". */
+    /**
+     * Does an If-None-Match header match this ETag? Weak comparison (RFC 9110, 13.1.2): lists, weak validators
+     * (W/"…", e.g. after compression by the web server) and "*". The quoted tags are extracted instead of splitting
+     * at commas, because an ETag may contain a comma.
+     */
     public static function etagMatches(string $ifNoneMatch, string $etag): bool
     {
-        $ifNoneMatch = trim($ifNoneMatch);
-        if ('' === $ifNoneMatch) {
-            return false;
-        }
-        if ('*' === $ifNoneMatch) {
+        if ('*' === trim($ifNoneMatch)) {
             return true;
         }
-        $bare = static fn (string $tag): string => trim(preg_replace('#^W/#', '', trim($tag)) ?? '', '"');
-        foreach (explode(',', $ifNoneMatch) as $candidate) {
-            if ($bare($candidate) === $bare($etag)) {
-                return true;
-            }
-        }
+        preg_match_all('~(?:W/)?("[^"]*")~', $ifNoneMatch, $matches);
+        preg_match('~(?:W/)?("[^"]*")~', $etag, $own);
 
-        return false;
+        return isset($own[1]) && in_array($own[1], $matches[1], true);
     }
 
     /** Does the client accept gzip? */

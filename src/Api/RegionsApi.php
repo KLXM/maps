@@ -2,6 +2,7 @@
 
 namespace Klxm\Maps\Api;
 
+use Klxm\Maps\Proxy;
 use Klxm\Maps\RegionGroupManager;
 use Override;
 use Redaxo\Core\ApiFunction\ApiFunction;
@@ -42,7 +43,7 @@ final class RegionsApi extends ApiFunction
         }
         $etag = '"' . md5($key . '|' . $action . '|' . filemtime($file) . '|' . filesize($file)) . '"';
         $cache = ['ETag' => $etag, 'Cache-Control' => 'public, max-age=300', 'Access-Control-Allow-Origin' => '*'];
-        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
             Response::cleanOutputBuffers();
             http_response_code(304);
             foreach ($cache as $k => $v) {

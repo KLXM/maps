@@ -131,6 +131,12 @@ final class ProxyTest extends TestCase
         self::assertTrue(Proxy::etagMatches('*', '"abc-1"'));
         self::assertFalse(Proxy::etagMatches('', '"abc-1"'));
         self::assertFalse(Proxy::etagMatches('"abc-2"', '"abc-1"'));
+        self::assertTrue(Proxy::etagMatches('"x",W/"abc-1"', '"abc-1"'));
+        self::assertTrue(Proxy::etagMatches('"a,b"', '"a,b"'));
+        self::assertTrue(Proxy::etagMatches('"x", W/"a,b"', '"a,b"'));
+        self::assertFalse(Proxy::etagMatches('"a", "b"', '"a,b"'));
+        self::assertFalse(Proxy::etagMatches('"abc-10"', '"abc-1"'));
+        self::assertFalse(Proxy::etagMatches('abc-1', '"abc-1"'));
     }
 
     public function testAcceptsGzip(): void
