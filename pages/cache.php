@@ -186,11 +186,9 @@ $styles = ['' => Ui::raw('maps_cache_area_default_style')] + array_diff_key(new 
 $form = Ui::field(Ui::t('maps_cache_area_name'), Ui::input('a[name]', '', 'maps-area-name', ['maxlength' => 80]), 'maps-area-name')
     . Ui::field(Ui::t('maps_cache_area_bbox'), Ui::input('a[bbox]', '', 'maps-area-bbox', ['placeholder' => '6.62, 51.33, 6.93, 51.56', 'spellcheck' => 'false', 'autocomplete' => 'off']), 'maps-area-bbox', Ui::t('maps_cache_area_bbox_notice'))
     . (count($regions) > 1 ? Ui::field(Ui::t('maps_cache_area_region'), Ui::select('a[region]', $regions, '', 'maps-area-region'), 'maps-area-region', Ui::t('maps_cache_area_region_notice')) : '')
-    . '<div class="rex-grid" data-layout="split" data-from="md">'
     . Ui::field(Ui::t('maps_cache_area_minzoom'), Ui::input('a[minzoom]', '10', 'maps-area-minzoom', ['type' => 'number', 'min' => 0, 'max' => TileMath::MAX_ZOOM]), 'maps-area-minzoom')
     . Ui::field(Ui::t('maps_cache_area_maxzoom'), Ui::input('a[maxzoom]', '14', 'maps-area-maxzoom', ['type' => 'number', 'min' => 0, 'max' => TileMath::MAX_ZOOM]), 'maps-area-maxzoom')
     . Ui::field(Ui::t('maps_cache_area_style'), Ui::select('a[style]', $styles, '', 'maps-area-style'), 'maps-area-style')
-    . '</div>'
     . '<p class="rex-field-note">' . Ui::t('maps_cache_warm_notice', number_format(WarmArea::MAX_TILES, 0, ',', '.')) . '</p>'
     . '<div class="rex-button-toolbar">'
     . ($areasFixed ? '' : Ui::button('<i class="rex-icon fa-solid fa-plus" aria-hidden="true"></i> ' . Ui::t('maps_cache_area_add'), 'primary'))

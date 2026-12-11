@@ -740,6 +740,15 @@ vectormap .maplibregl-popup-close-button:hover {
     background: var(--vm-hover);
 }
 
+.vm-popup-image {
+    display: block;
+    width: 100%;
+    max-width: 240px;
+    height: auto;
+    margin: 0 0 6px;
+    border-radius: 4px;
+}
+
 .vm-popup-title {
     display: block;
     margin: 0 0 4px;
