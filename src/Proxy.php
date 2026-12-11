@@ -152,8 +152,7 @@ final class Proxy
             self::fail(Response::HTTP_FORBIDDEN, 'URL not allowed by proxy.');
         }
 
-        $hash = md5($targetUrl);
-        $cacheBase = Path::addonCache('maps', 'proxy/' . substr($hash, 0, 2) . '/' . substr($hash, 2, 2) . '/' . $hash);
+        $cacheBase = self::cacheBase($targetUrl);
 
         // clean up now and then: one random subfolder per 200 requests
         if (1 === random_int(1, 200)) {
@@ -239,7 +238,7 @@ final class Proxy
         return max(1, min(365, (int) MapsAddon::instance()->setting('cache_ttl'))) * 86400;
     }
 
-    /** Clean one random cache subfolder: files older than 60 days and stale temp files */
+    /** Clean one random cache subfolder: files older than the setting cache_max_age (days) and stale temp files */
     private static function cleanupRandomDir(): void
     {
         $dir = Path::addonCache('maps', 'proxy/' . bin2hex(random_bytes(1)) . '/' . bin2hex(random_bytes(1)));
@@ -247,19 +246,115 @@ final class Proxy
             return;
         }
         $now = time();
+        $maxAge = max(1, (int) MapsAddon::instance()->setting('cache_max_age')) * 86400;
         foreach ((array) @scandir($dir) as $name) {
             if (!is_string($name) || '.' === $name || '..' === $name) {
                 continue;
             }
             $file = $dir . '/' . $name;
             $age = $now - (int) @filemtime($file);
-            if (is_file($file) && ($age > 60 * 86400 || (str_ends_with($name, '.tmp') && $age > 3600))) {
+            if (is_file($file) && ($age > $maxAge || (str_ends_with($name, '.tmp') && $age > 3600))) {
                 @unlink($file);
             }
         }
     }
 
+    /** Path of the cache entry of a URL without extension (the extension follows the content type) */
+    public static function cacheBase(string $url): string
+    {
+        $hash = md5($url);
+
+        return Path::addonCache('maps', 'proxy/' . substr($hash, 0, 2) . '/' . substr($hash, 2, 2) . '/' . $hash);
+    }
+
+    /** Folder of the proxy cache */
+    public static function cacheDir(): string
+    {
+        return Path::addonCache('maps', 'proxy');
+    }
+
+    /** Cached file of a URL (fresh or expired), null if none */
+    public static function cachedFile(string $url): ?string
+    {
+        $cached = glob(self::cacheBase($url) . '.*');
+
+        return is_array($cached) && [] !== $cached && is_file($cached[0]) ? $cached[0] : null;
+    }
+
+    /**
+     * Put a URL into the cache without serving it (pre-filling, cronjob): same whitelist, redirects, upstream pause
+     * and processing as a request of the browser.
+     *
+     * @param list<string>|null $allowedDomains default: allowedDomains()
+     * @return 'cached'|'fetched'|'failed'|'forbidden'|'paused'
+     */
+    public static function warm(string $url, ?array $allowedDomains = null): string
+    {
+        $allowedDomains ??= self::allowedDomains();
+        if (!self::isAllowed($url, $allowedDomains)) {
+            return 'forbidden';
+        }
+        $stale = self::cachedFile($url);
+        if (null !== $stale && time() - (int) @filemtime($stale) < self::ttlFor($url)) {
+            return 'cached';
+        }
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if (self::upstreamPaused($host)) {
+            return 'paused';
+        }
+        $result = self::download($url, $allowedDomains);
+        if (200 !== $result['code'] || false === $result['content']) {
+            if (0 === $result['code'] || 429 === $result['code'] || $result['code'] >= 500) {
+                self::pauseUpstream($host);
+            }
+
+            return 'failed';
+        }
+        self::store($url, self::cacheBase($url), (string) $result['content'], $result['contentType'], $stale, $allowedDomains);
+
+        return 'fetched';
+    }
+
     private static function fetchAndCache(string $url, string $cacheBase, array $allowedDomains, int $ttl, ?string $stale): never
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        // upstream currently failing: answer at once instead of blocking a PHP process until the timeout
+        if (self::upstreamPaused($host)) {
+            if (null !== $stale) {
+                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
+            }
+            self::fail(Response::HTTP_SERVICE_UNAVAILABLE, 'Proxy upstream temporarily unavailable.', ['Retry-After' => (string) self::FAIL_PAUSE]);
+        }
+
+        $result = self::download($url, $allowedDomains);
+        $httpCode = $result['code'];
+        $content = $result['content'];
+
+        if ($httpCode !== 200 || false === $content) {
+            // timeout, connection or server error: pause the upstream briefly
+            // (not Overpass: a timeout there usually means "query too large")
+            if (!$result['overpass'] && (0 === $httpCode || 429 === $httpCode || $httpCode >= 500)) {
+                self::pauseUpstream($host);
+            }
+            // an expired copy is better than an error
+            if (null !== $stale) {
+                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
+            }
+            $status = ($httpCode >= 400 && $httpCode <= 599) ? $httpCode : 502;
+            self::fail($status . ' Proxy upstream failed', "Proxy upstream failed (HTTP $httpCode).");
+        }
+
+        [$cacheFile, $ext] = self::store($url, $cacheBase, (string) $content, $result['contentType'], $stale, $allowedDomains);
+
+        self::serveFile($cacheFile, $ext, self::browserCache($url, $ext, $ttl));
+    }
+
+    /**
+     * Fetch a URL from upstream (redirects only to allowed addresses).
+     *
+     * @return array{code: int, content: string|false, contentType: string, overpass: bool}
+     */
+    private static function download(string $url, array $allowedDomains): array
     {
         // PHP decodes GET parameters: re-encode spaces and unsafe characters before cURL, without double-encoding
         // existing %XX sequences. Commas stay (OFM font stacks: /fonts/Font A,Font B/0-255.pbf; RFC 3986 sub-delim).
@@ -295,14 +390,6 @@ final class Proxy
             if (isset($queryParams['data']) && is_string($queryParams['data']) && '' !== $queryParams['data']) {
                 $overpassQueryData = $queryParams['data'];
             }
-        }
-
-        // upstream currently failing: answer at once instead of blocking a PHP process until the timeout
-        if (self::upstreamPaused($host)) {
-            if (null !== $stale) {
-                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
-            }
-            self::fail(Response::HTTP_SERVICE_UNAVAILABLE, 'Proxy upstream temporarily unavailable.', ['Retry-After' => (string) self::FAIL_PAUSE]);
         }
 
         $ch = curl_init();
@@ -353,20 +440,16 @@ final class Proxy
         // curl_close() is deprecated in PHP 8.5; the handle is freed automatically
         unset($ch);
 
-        if ($httpCode !== 200 || false === $content) {
-            // timeout, connection or server error: pause the upstream briefly
-            // (not Overpass: a timeout there usually means "query too large")
-            if (!$isOverpassInterpreter && (0 === $httpCode || 429 === $httpCode || $httpCode >= 500)) {
-                self::pauseUpstream($host);
-            }
-            // an expired copy is better than an error
-            if (null !== $stale) {
-                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
-            }
-            $status = ($httpCode >= 400 && $httpCode <= 599) ? $httpCode : 502;
-            self::fail($status . ' Proxy upstream failed', "Proxy upstream failed (HTTP $httpCode).");
-        }
+        return ['code' => $httpCode, 'content' => $content, 'contentType' => $rawContentType, 'overpass' => $isOverpassInterpreter];
+    }
 
+    /**
+     * Process (styles) and write a fetched answer into the cache.
+     *
+     * @return array{0: string, 1: string} cache file and extension
+     */
+    private static function store(string $url, string $cacheBase, string $content, string $rawContentType, ?string $stale, array $allowedDomains): array
+    {
         // content type without charset
         $contentType = strtolower(trim((string) strtok($rawContentType, ';')));
 
@@ -387,7 +470,7 @@ final class Proxy
         }
 
         if ('json' === $ext) {
-            $content = self::sanitizeStyleJsonString((string) $content);
+            $content = self::sanitizeStyleJsonString($content);
             // one round trip less for every map: TileJSON of the style's sources is put into the style
             $content = self::inlineTileJson($content, static fn (string $tileJsonUrl): ?array => self::isAllowed($tileJsonUrl, $allowedDomains)
                 ? Http::getJson($tileJsonUrl, 5, 86400)
@@ -399,9 +482,9 @@ final class Proxy
             @unlink($stale);
         }
         $cacheFile = $cacheBase . '.' . $ext;
-        self::writeAtomic($cacheFile, (string) $content);
+        self::writeAtomic($cacheFile, $content);
 
-        self::serveFile($cacheFile, $ext, self::browserCache($url, $ext, $ttl));
+        return [$cacheFile, $ext];
     }
 
     /** File extensions of tiles, glyphs and images: URLs are stable, content never changes within the cache time */

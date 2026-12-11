@@ -8,6 +8,7 @@ use Klxm\Maps\Form\ThemeChoices;
 use Klxm\Maps\Maps;
 use Klxm\Maps\Point;
 use Klxm\Maps\Profile\ProfileChoices;
+use Klxm\Maps\Source\SourceChoices;
 use Override;
 use Redaxo\Core\Content\AsModule;
 use Redaxo\Core\Content\Module;
@@ -21,14 +22,17 @@ use Redaxo\Core\Translation\Translatable;
 use function Redaxo\Core\View\escape;
 
 /**
- * „Karte“: place (picker with address search), marker with popup, zoom, style, theme, height, route panel to the
- * place, location button, full screen, „open in map app“.
+ * „Karte“: place (picker with address search), marker with popup, places from a source (records), zoom, style,
+ * theme, height, route panel to the place, location button, full screen, „open in map app“.
  */
 #[AsModule('maps_map', new Translatable('maps_module'))]
 final class MapModule extends Module
 {
-    #[Location(new Translatable('maps_module_location'), note: new Translatable('maps_module_location_note'), required: true)]
+    #[Location(new Translatable('maps_module_location'), note: new Translatable('maps_module_location_note'))]
     public ?Point $location = null;
+
+    #[Choice(new Translatable('maps_module_source'), note: new Translatable('maps_module_source_note'), choices: new SourceChoices())]
+    public string $source = '';
 
     #[Choice(new Translatable('maps_module_profile'), note: new Translatable('maps_module_profile_note'), choices: new ProfileChoices())]
     public string $profile = '';
@@ -66,10 +70,17 @@ final class MapModule extends Module
     #[Override]
     public function output(): string
     {
-        if (null === $this->location) {
+        if (null === $this->location && '' === $this->source) {
             return '';
         }
-        $map = Maps::map()->center($this->location->lat, $this->location->lng);
+        $map = Maps::map();
+        if (null !== $this->location) {
+            $map->center($this->location->lat, $this->location->lng);
+        }
+        if ('' !== $this->source) {
+            // places of the source; without a place of its own the map fits to them
+            $map->source($this->source);
+        }
         if ('' === $this->profile) {
             $map->zoom($this->zoom)->height($this->height)->locate($this->locate)->fullscreen($this->fullscreen);
         } else {
@@ -96,10 +107,13 @@ final class MapModule extends Module
         if ('' !== trim($this->popup)) {
             $popup .= ('' !== $popup ? '<br>' : '') . nl2br(escape(trim($this->popup)), false);
         }
-        $map->marker($this->location->lat, $this->location->lng, '' !== $popup ? $popup : null);
         if ('' !== $title) {
             $map->label($title);
         }
+        if (null === $this->location) {
+            return $map->render();
+        }
+        $map->marker($this->location->lat, $this->location->lng, '' !== $popup ? $popup : null);
         if ($this->route) {
             $map->route(to: $this->location->toValue(), panel: true, toLocked: true, toPopup: '' !== $popup ? $popup : null);
         }

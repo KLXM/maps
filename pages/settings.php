@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Settings: automatic loading, defaults (style, theme, language), proxy addresses, cache.
+ * Settings: automatic loading, defaults (style, theme, language), proxy addresses, cache lifetime (the cache itself:
+ * page "Cache").
  * Values set in code (#[AsMapsSettings]) are shown read-only and never stored.
  */
 
@@ -11,7 +12,6 @@ use Klxm\Maps\Form\ThemeChoices;
 use Klxm\Maps\MapsAddon;
 use Klxm\Maps\Settings;
 use Redaxo\Core\Core;
-use Redaxo\Core\Filesystem\Dir;
 use Redaxo\Core\Http\Request;
 use Redaxo\Core\Security\CsrfToken;
 use Redaxo\Core\View\Message;
@@ -48,35 +48,6 @@ if ('save' === $func && $isAdmin) {
     echo Message::success(Ui::t('maps_settings_saved'));
 }
 
-$cacheInfo = '';
-if ('cache_size' === $func) {
-    session_write_close();
-    $bytes = $files = 0;
-    $dir = $addon->getCachePath();
-    if (is_dir($dir)) {
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $file) {
-            if ($file->isFile()) {
-                $bytes += $file->getSize();
-                ++$files;
-            }
-        }
-    }
-    $size = match (true) {
-        $bytes >= 1_073_741_824 => number_format($bytes / 1_073_741_824, 2, ',', '.') . ' GB',
-        $bytes >= 1_048_576 => number_format($bytes / 1_048_576, 1, ',', '.') . ' MB',
-        default => number_format($bytes / 1024, 0, ',', '.') . ' KB',
-    };
-    $cacheInfo = Message::info(Ui::t('maps_cache_size_result', number_format($files, 0, ',', '.'), $size));
-}
-if ('clear_cache' === $func && $isAdmin) {
-    // rename first (the proxy sees an empty cache at once), then delete – without locking the session
-    session_write_close();
-    $dir = rtrim($addon->getCachePath(), '/');
-    $trash = $dir . '-old-' . bin2hex(random_bytes(3));
-    $target = is_dir($dir) && @rename($dir, $trash) ? $trash : $dir;
-    echo Dir::delete($target) ? Message::success(Ui::t('maps_cache_cleared')) : Message::error(Ui::t('maps_cache_clear_error'));
-}
-
 $disabled = static fn (string $k): bool => !$isAdmin || array_key_exists($k, $fixed);
 $note = static fn (string $k, string $text = ''): string => $text . (array_key_exists($k, $fixed) ? ('' !== $text ? ' ' : '') . Ui::t('maps_fixed_in_code') : '');
 
@@ -107,14 +78,6 @@ echo Ui::form($csrf, 'save',
     . Ui::section(Ui::raw('maps_settings_defaults'), $defaults)
     . Ui::section(Ui::raw('maps_settings_proxy'), $proxy)
     . ($isAdmin ? '<p>' . Ui::button(Ui::t('maps_save'), 'primary') . '</p>' : ''));
-
-// cache: measure / clear
-$cache = $cacheInfo
-    . '<div class="rex-button-toolbar">'
-    . Ui::form($csrf, 'cache_size', Ui::button('<i class="rex-icon fa-solid fa-calculator" aria-hidden="true"></i> ' . Ui::t('maps_cache_size')))
-    . ($isAdmin ? Ui::form($csrf, 'clear_cache', Ui::button('<i class="rex-icon fa-solid fa-trash" aria-hidden="true"></i> ' . Ui::t('maps_cache_clear'), 'danger', ['data-confirm' => Ui::raw('maps_cache_clear_confirm')])) : '')
-    . '</div>';
-echo Ui::section(Ui::raw('maps_cache'), $cache);
 
 if ([] !== $fixed) {
     $list = '';

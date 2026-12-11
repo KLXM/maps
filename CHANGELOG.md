@@ -12,6 +12,11 @@
 - Export: `export="png"` speichert die Karte als Bild mit Quellenangabe (`export-position`, `export-filename`).
   Druckansicht: Die Karte wird als Bild gedruckt, Knöpfe und Suchfelder entfallen, Liste und Quellenangabe bleiben.
 - PHP-Builder: `markerFilter()`, `markerSearch()`, `markerNear()`, `textAlternative()`, `export()`.
+- **Orte aus Datensätzen (Datenquellen):** Marker direkt aus einer Tabelle, z. B. einer YForm-Tabelle – mit Zuordnung von Ort (`Breite,Länge` oder zwei Zahlenfelder), Titel, Beschreibung, Bild (Media-Manager-Typ), Link (URL, Artikel oder Muster wie `/filialen/{id}/`), Kategorie und „nur online“. Quellen kommen aus dem Code (`#[AsMapsSource]` + `MapsSource`/`MapsSourceBuilder`) oder von der neuen Backend-Seite *Datenquellen* (nur Admins, YForm-Tabellen). Verwenden als `<vectormap source="stores">`, `Maps::map()->source('stores')`, in Profilen (`$p->source('stores')`) und im Modul „Karte“ (*Orte aus Datenquelle*; der Ort des Moduls ist jetzt optional). Der neue Endpunkt `maps_source` liefert GeoJSON mit ETag; öffentlich werden nur die zugeordneten Felder, alles maskiert, Tabellen mit Zugangsdaten des Cores sind gesperrt.
+- **Seite „Cache“** (nur Admins) statt des Cache-Bereichs der Einstellungen: Größe, Anzahl und älteste Datei, „Jetzt aufräumen“ und „Cache leeren“. Neue Einstellungen `cache_max_age` (Tage, Standard 60 – gilt auch für das Aufräumen nebenbei im Proxy) und `cache_max_size` (MB).
+- **Vorfüllen:** Kacheln eines Gebiets (Begrenzung oder Regionengruppe, Zoomstufen, Kartenstil) vorab in den Proxy-Cache laden – über Positivliste und Ausfallpause des Proxys, höchstens 20.000 Kacheln je Gebiet, nie von OpenStreetMap oder dem Satellitenbild. Gebiete speichert die Seite „Cache“ (Einstellung `cache_warm_areas`, auch per `#[AsMapsSettings]`).
+- **Cronjobs** (Core-Cronjobs, `console cronjob:run`): `maps_cache_cleanup` (täglich) räumt den Cache auf, `maps_cache_warm` (wöchentlich) füllt die gespeicherten Gebiete vor.
+- **Konsole:** `maps:cache:stats`, `maps:cache:clean` (`--max-age`, `--max-size`, `--all`), `maps:cache:warm` (`--bbox`, `--min-zoom`, `--max-zoom`, `--style`, `--dry-run`).
 
 ## 1.0.0-beta.5 – 2026-12-11
 

@@ -258,6 +258,17 @@ final class MapBuilder implements Stringable
         return $this->set('geojson', Maps::endpoint('maps_regions', ['action' => 'geojson', 'key' => RegionGroupManager::sanitizeKey($key)]));
     }
 
+    /**
+     * Places from records: one or more sources (#[AsMapsSource], backend page "Datenquellen"). Rendered as GeoJSON of
+     * the endpoint maps_source with the property mapping of the sources (title, popup, link, category).
+     */
+    public function source(string ...$names): self
+    {
+        $names = array_values(array_filter(array_map(trim(...), $names), static fn (string $n): bool => '' !== $n));
+
+        return $this->set('source', [] === $names ? null : implode(',', $names));
+    }
+
     /** Points of interest from OpenStreetMap (Overpass filter like "amenity=charging_station") */
     public function nearby(string $filter, int $radius = 1000, ?string $label = null, bool $locate = false): self
     {

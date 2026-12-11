@@ -70,10 +70,13 @@ final class MapsAddon extends Addon
         $main = new MainPage('addons', 'maps', I18n::msg('maps_title'));
         $main->setIcon('rex-icon fa-solid fa-map-location-dot');
         $main->setRequiredPermissions(self::PERM);
-        foreach (['demo' => 'fa-play', 'themes' => 'fa-palette', 'regions' => 'fa-draw-polygon', 'profiles' => 'fa-layer-group', 'settings' => 'fa-sliders'] as $p => $icon) {
+        $pages = ['demo' => 'fa-play', 'themes' => 'fa-palette', 'regions' => 'fa-draw-polygon', 'profiles' => 'fa-layer-group',
+            'sources' => 'fa-location-dot', 'cache' => 'fa-database', 'settings' => 'fa-sliders'];
+        foreach ($pages as $p => $icon) {
             $page = new Page($p, I18n::msg('maps_page_' . $p))->setIcon('rex-icon fa-solid ' . $icon);
-            if ('profiles' === $p) {
-                // admins only: profiles define what editors can choose (hidden in the navigation for everybody else)
+            if (in_array($p, ['profiles', 'sources', 'cache'], true)) {
+                // admins only: profiles and sources define what editors can choose and what is public, the cache
+                // page fetches from providers (hidden in the navigation for everybody else)
                 $page->setRequiredPermissions('isAdmin');
             }
             if ('settings' === $p) {
