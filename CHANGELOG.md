@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-beta.5 – unveröffentlicht
+## 1.0.0-beta.5 – 2026-12-11
 
 - Browser-Cache: Proxy und die Endpunkte für Themes, Regionen und Profile antworten auch dann mit „304 Not Modified“, wenn der Webserver beim Komprimieren schwache ETags (`W/"…"`) setzt oder der Browser mehrere ETags schickt. Vergleich nach RFC 9110 wie im REDAXO-Core (redaxo/core#6868).
 
