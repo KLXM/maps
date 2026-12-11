@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.0.0-beta.6 – 2026-12-12
 
 - Behoben: Suche oder Filter über viele Orte warfen „Cannot read properties of undefined (reading 'map')“ – die Bedienelemente für die Tastatur wurden aus noch nicht aktualisierten Kartendaten gebaut. Sie warten jetzt auf die neuen Daten.
 - Kachel-Cache des Proxys liegt jetzt im Datenordner des AddOns statt im Cache-Ordner: „Cache löschen“ und Deploys leeren ihn nicht mehr, vorgefüllte Gebiete bleiben. Aufgeräumt wird über die Seite „Cache“, den Cronjob und `maps:cache:clean`.
