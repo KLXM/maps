@@ -261,12 +261,25 @@ final class Maps
         return $attrs;
     }
 
-    /** @return array<string, string> texts of the picker and the map controls */
+    /**
+     * Texts of the JS component: every key maps_js_* of the lang files (without the prefix), in the current language.
+     *
+     * @return array<string, string>
+     */
     public static function jsTexts(): array
     {
+        static $keys = null;
+        if (null === $keys) {
+            $keys = [];
+            $lines = @file(MapsAddon::instance()->getPath('lang/de_de.lang'), FILE_IGNORE_NEW_LINES) ?: [];
+            foreach ($lines as $line) {
+                if (1 === preg_match('/^maps_js_([a-z0-9_]+)\s*=/', $line, $m)) {
+                    $keys[] = $m[1];
+                }
+            }
+        }
         $texts = [];
-        foreach (['picker_button', 'picker_title', 'search_placeholder', 'search', 'locate', 'locate_unsupported', 'locate_failed',
-            'close', 'confirm', 'theme', 'no_theme', 'theme_vector_only', 'style', 'buildings_3d', 'style_satellite'] as $key) {
+        foreach ($keys as $key) {
             $texts[$key] = I18n::rawMsg('maps_js_' . $key);
         }
 
