@@ -1,15 +1,568 @@
-# Maps – REDAXO 6 AddOn
+# Maps – Vektorkarten für REDAXO 6
 
-Interaktive Vektorkarten für REDAXO 6 mit MapLibre GL – ohne API-Key, alle Anfragen über den eigenen Server (Proxy),
-kostenlose Kartenstile, Themes, Regionen, Routen und Koordinaten-Picker. Nachfolger von
-[vector_maps](https://github.com/FriendsOfREDAXO/vector_maps) für REDAXO 5.
+Interaktive Karten mit [MapLibre GL](https://maplibre.org/): ohne API-Key, ohne Cookies, alle Anfragen über den
+eigenen Server (Proxy). Kostenlose Kartenstile, Themes in den Farben der Website, Marker mit eigenen Symbolen,
+Gruppierung vieler Orte, GeoJSON, Regionen, Routen, Umgebungssuche und ein Koordinaten-Picker.
+Nachfolger von [vector_maps](https://github.com/FriendsOfREDAXO/vector_maps) für REDAXO 5.
 
-**In Arbeit** – erste Beta folgt.
-
-Kompatibel mit fluid: Das Element „Karte“ von fluid plus nutzt Maps, wenn es installiert ist.
+**Kompatibel mit fluid:** Das Element „Karte“ von fluid plus nutzt Maps. Maps läuft aber auch ohne fluid: als Modul,
+als HTML-Tag, aus PHP oder auf statischen Seiten.
 
 ```bash
 composer require klxm/maps
 ```
 
-Lizenz: MIT
+PHP 8.5, REDAXO 6. YForm 6 ist optional (Feld „Ort“).
+
+[English version](README.en.md)
+
+## In 1 Minute
+
+**Modul:** Im Backend unter *Module* ist „Karte“ dabei – Ort im Picker wählen, Titel, Popup, Zoom, Stil, Theme, Route.
+
+**HTML** (Artikel, Template, Modul, Editor):
+
+```html
+<vectormap lat="51.43" lng="6.77" zoom="13"></vectormap>
+```
+
+**PHP:**
+
+```php
+use Klxm\Maps\Maps;
+
+echo Maps::map()
+    ->center(51.43, 6.77)
+    ->zoom(14)
+    ->marker(51.43, 6.77, '<strong>KLXM</strong><br>Duisburg')
+    ->route(to: '51.43,6.77', panel: true)
+    ->theme('redaxo');
+```
+
+**YForm** (Tabelle mit Koordinaten):
+
+```php
+use Klxm\Maps\YForm\Location;
+
+yield Location::new('position')->label('Ort');        // speichert "51.430000,6.770000"
+```
+
+Die Skripte werden nur auf Seiten geladen, die eine Karte oder einen Picker enthalten (Einstellung
+„Frontend automatisch laden“).
+
+## Inhalt
+
+- [Funktionen](#funktionen)
+- [Einbinden](#einbinden)
+- [Attribute](#attribute)
+- [Marker, Symbole, viele Orte](#marker-symbole-viele-orte)
+- [Externes GeoJSON](#externes-geojson)
+- [Theme aus Website-Farben](#theme-aus-website-farben)
+- [Dunkler Modus und Barrierefreiheit](#dunkler-modus-und-barrierefreiheit)
+- [Profile](#profile)
+- [PHP-API](#php-api)
+- [Formularfeld, Modul, YForm](#formularfeld-modul-yform)
+- [JavaScript-API](#javascript-api)
+- [Geo-Funktionen ohne Karte](#geo-funktionen-ohne-karte)
+- [Ohne REDAXO / statische Seiten](#ohne-redaxo--statische-seiten)
+- [Proxy, Datenschutz, CSP](#proxy-datenschutz-csp)
+- [Einstellungen](#einstellungen)
+- [Backend-Seiten](#backend-seiten)
+- [Umstieg von vector_maps](#umstieg-von-vector_maps)
+- [Entwicklung](#entwicklung)
+
+## Funktionen
+
+- Kartenstile von OpenFreeMap, VersaTiles, basemap.de und Satellitenbild – kein Schlüssel, keine Anmeldung.
+- Themes: mitgelieferte (`dark`, `warm`, `mono`, `redaxo` …), eigene im Theme-Editor, oder direkt aus zwei, drei
+  Farben der Website (`theme-colors`).
+- Marker mit Popup, eigenen Formen, Farben und Symbolen; Kategorien mit Legende und Filter.
+- Viele Orte: Gruppierung ab 50 Markern, Orte an derselben Adresse werden aufgefächert, zugängliche Liste der Orte.
+- GeoJSON von Datei, Medienpool oder fremder Quelle – mit Zuordnung der Eigenschaften, Filter und Aktualisierung.
+- Regionen (Gruppen von Gebieten mit Farben) aus dem Backend.
+- Routen (Auto, Rad, zu Fuß) mit Panel und Abbiegehinweisen, „In Karten-App öffnen“.
+- Umgebungssuche (Overpass), Standort, Vollbild, 3D-Gebäude, Satellit, Infokasten.
+- Koordinaten-Picker als Dialog für jedes Eingabefeld, im Backend und auf der Website.
+- Profile: Kartenvorgaben als PHP-Klasse oder im Backend zusammengeklickt.
+- Dunkler Modus, Tastaturbedienung und Screenreader-Texte, geprüft mit axe-core (WCAG 2.2 AA).
+- CSP-tauglich: kein Inline-Skript, Konfiguration über `data-*`-Attribute.
+
+## Einbinden
+
+Automatisch (Standard): Der Ausgabefilter erkennt `<vectormap>`, `<vector-map>` und `data-vector-picker` und hängt
+CSS und JS an die Seite. Manuell (Einstellung aus):
+
+```php
+<?= \Klxm\Maps\Maps::assets() ?>   <!-- im <head> -->
+```
+
+`Maps::tag()` und der Builder melden den Bedarf selbst an; der Ausgabefilter ergänzt die Dateien dann auch bei
+abgeschaltetem Automatik-Laden nicht doppelt.
+
+## Attribute
+
+Alle Attribute gelten für `<vectormap>` und `<vector-map>`. Werte mit JSON in einfachen Anführungszeichen.
+
+### Karte
+
+| Attribut | Standard | Beschreibung |
+|---|---|---|
+| `lat`, `lng` | – | Kartenmitte |
+| `center` | – | Kartenmitte als `lat,lng` |
+| `zoom` | `6` | Zoomstufe (0–22) |
+| `min-zoom`, `max-zoom` | `0`, `22` | Zoomgrenzen |
+| `height` | `400` | Höhe (Zahl = px, oder CSS-Wert wie `60vh`) |
+| `pitch`, `bearing` | `0` | Neigung und Drehung in Grad |
+| `map-style` | Einstellung | `liberty`, `bright`, `positron`, `dark`, `fiord`, `versatiles-colorful`, `versatiles-gray`, `versatiles-colorful-dark`, `versatiles-gray-dark`, `basemap-de`, `basemap-de-gray`, `basemap-de-relief`, `satellite` |
+| `theme` | Einstellung | Theme-Name (mitgeliefert oder aus dem Theme-Editor) |
+| `theme-colors`, `theme-colors-dark` | – | Theme direkt aus Farben, siehe [unten](#theme-aus-website-farben) |
+| `theme-transition` | `350` | Einblenden nach dem Theme-Wechsel in ms |
+| `dark-mode` | `auto` | `auto` (folgt der Seite), `on`, `off` |
+| `language` | Seite | Sprache der Kartenbeschriftung |
+| `aria-label` | „Karte“ | Zugänglicher Name der Karte |
+| `profile` | – | Profil, siehe [Profile](#profile) |
+| `fit-bounds` | automatisch | Ausschnitt an die Marker anpassen; `fit-bounds="false"` schaltet ab |
+| `fly-to` | – | Nach dem Laden animiert zu `lat,lng` |
+| `interactive` | `true` | `interactive="false"` = feste Karte |
+| `3d` | – | 3D-Gebäude |
+
+### Bedienelemente
+
+| Attribut | Beschreibung |
+|---|---|
+| `locate` | Knopf „Mein Standort“ |
+| `fullscreen` | Vollbild (ganzes Element, mit Panel und Infokasten) |
+| `show-satellite` | Umschalter Satellitenbild |
+| `no-navigation`, `no-attribution` | Zoomknöpfe bzw. Quellenzeile ausblenden |
+| `controls-position` | Ecke der Navigation: `top-left`, `top-right`, `bottom-left`, `bottom-right` |
+| `controls-cluster` | `left`/`right`: Navigation, Standort und Satellit gemeinsam in einer Ecke |
+| `controls-style` | `soft`, `rail`, `minimal`, `bold` |
+| `fullscreen-position`, `buttons-position`, `locate-position`, `satellite-position` | Ecken einzelner Knöpfe |
+| `buttons-offset`, `buttons-gap` | Abstand zum Rand bzw. zwischen den Knöpfen (px) |
+| `popup-focus-mode` | Fokus nach dem Schließen eines Popups: `restore`, `canvas`, `none` |
+| `info-html`, `info-position`, `info-offset`, `info-class`, `info-visible`, `info-closable` | Infokasten in der Karte |
+
+### Marker
+
+| Attribut | Beschreibung |
+|---|---|
+| `markers` | JSON-Liste, Felder siehe [Marker](#marker-symbole-viele-orte) |
+| `categories` | Regeln je Kategorie (Farbe, Symbol, Form, Beschriftung) |
+| `legend` | Legende mit Ein-/Ausblenden je Kategorie; `legend="static"` ohne Schalter |
+| `legend-position` | `below` (Standard) oder eine Ecke der Karte |
+| `cluster` | fehlt = Gruppierung ab 50 Markern; leer = immer; `off` = nie; Zahl = ab so vielen Markern |
+| `marker-list` | Zugängliche Liste aller Orte unter der Karte |
+
+### Route
+
+| Attribut | Beschreibung |
+|---|---|
+| `route-from`, `route-to` | Start und Ziel: `lat,lng` oder Adresse |
+| `route-mode` | `driving` (Standard), `walking`, `cycling` |
+| `route-panel` | Panel „Von/Nach“ auf der Karte |
+| `route-to-locked` | Ziel im Panel fest |
+| `route-to-popup` | Popup-HTML am Ziel |
+| `route-no-steps` | ohne Abbiegehinweise |
+| `route-panel-position`, `route-panel-offset`, `route-panel-style` (`glass`, `contrast`, `brand`), `route-panel-layout` (`overlay`, `side-right`, `side-left`), `route-panel-width` | Gestaltung des Panels |
+| `map-apps` | Knopf „In Karten-App öffnen“ (`google,apple,osm,waze`, leer = alle) |
+| `map-apps-target`, `map-apps-label`, `map-apps-position` | Ziel, Beschriftung, Ecke |
+
+### Daten
+
+| Attribut | Beschreibung |
+|---|---|
+| `geojson` | URL oder JSON, siehe [Externes GeoJSON](#externes-geojson) |
+| `geojson-color`, `geojson-opacity`, `geojson-popup` | Farbe, Deckkraft, Eigenschaft fürs Popup |
+| `geojson-map`, `geojson-filter`, `geojson-refresh`, `geojson-sources` | Zuordnung, Filter, Aktualisierung, mehrere Quellen |
+| `nearby` | Overpass-Filter `key=value`, mehrere mit `\|` |
+| `nearby-radius`, `nearby-label`, `nearby-locate` | Radius in m, Ersatzname, Standort als Mitte |
+
+Regionen aus dem Backend: `Maps::map()->regions('meine-gruppe')` bzw. `geojson` mit der URL, die die Seite
+*Regionen* anzeigt.
+
+## Marker, Symbole, viele Orte
+
+```html
+<vectormap cluster legend marker-list
+    categories='{"shop":{"label":"Geschäfte","color":"#c0392b","icon":"shop"},
+                 "food":{"label":"Essen","color":"#2b7095","icon":"food","shape":"circle"}}'
+    markers='[{"lat":51.43,"lng":6.77,"title":"Laden","category":"shop","url":"/laden"},
+              {"lat":51.44,"lng":6.78,"title":"Café","category":"food","popup":"<b>Café</b><br>bis 18 Uhr"}]'>
+</vectormap>
+```
+
+Felder eines Markers:
+
+| Feld | Beschreibung |
+|---|---|
+| `lat`, `lng` | Position (Pflicht) |
+| `title` | Klartext: zugänglicher Name, Eintrag der Liste, Überschrift im Popup |
+| `popup` | HTML des Popups (sonst Titel, Adresse, Link) |
+| `url`, `address`, `id` | Link, Adresszeile, eigene Kennung |
+| `category` | Schlüssel aus `categories` |
+| `shape` | `pin` (Standard), `drop`, `circle`, `square`, `diamond`, `none` (nur Symbol) |
+| `icon` | Name eines mitgelieferten Symbols, eine Bild-URL (SVG/PNG, z. B. `/media/logo.svg`; `currentColor` wird eingefärbt) oder 1–2 Zeichen |
+| `color`, `stroke`, `icon_color` | Füllung, Rand, Symbolfarbe; leer = Akzentfarbe des Themes, hell/dunkel passend |
+| `size` | Höhe in px (12–96) |
+| `anchor` | Ankerpunkt bei `shape="none"` und HTML-Pins |
+| `html` | eigener Pin aus HTML (wird nicht gruppiert) |
+
+Mitgelieferte Symbole liegen unter `assets/icons/pins/` (Liste: `VectorMaps.pinIcons`).
+
+**Viele Orte:** Ab 50 Markern werden nahe Orte zu einer Zahl gruppiert; ein Klick zoomt hinein. Orte an derselben
+Adresse lassen sich nicht auseinanderzoomen – sie erscheinen als Stapel und fächern sich beim Klick auf (Esc schließt),
+das Popup zeigt alle. Mit `marker-list` steht unter der Karte eine Liste aller Orte, die per Tastatur und Screenreader
+bedienbar ist und die Karte steuert. Getestet mit über 1000 Punkten (Marker werden als Kartenebene gezeichnet, nicht
+als einzelne HTML-Elemente).
+
+## Externes GeoJSON
+
+```html
+<vectormap geojson="/media/filialen.geojson" cluster legend marker-list
+    geojson-map='{"title":"name","popup":"<strong>{name}</strong><br>{street}, {city}","url":"website","category":"type"}'
+    geojson-filter='{"type":["shop","cafe"],"!closed":true}'
+    geojson-refresh="300"
+    categories='{"shop":{"label":"Läden","icon":"shop"},"cafe":{"label":"Cafés","icon":"cafe","color":"#8e5b2b"}}'>
+</vectormap>
+```
+
+- Gleicher Server (`/media/…`, relative Pfade) wird direkt geladen, fremde Server über den Proxy (Positivliste).
+- `geojson-map`: Eigenschaft je Feld (`"name"`, auch `"address.city"`) oder Vorlage mit `{name}`. Platzhalter werden
+  maskiert; `{{name}}` setzt HTML ungefiltert ein (nur im Popup, nur für vertrauenswürdige Daten).
+- `geojson-filter`: alle Schlüssel müssen passen; Liste = einer davon; `"!prop"` = nicht.
+- `geojson-refresh`: Sekunden (mind. 5), pausiert bei verdecktem Tab und solange ein Popup offen ist.
+- Punkte werden Marker (Gruppierung, Legende, Liste); Flächen und Linien bleiben Kartenebenen.
+- Mehrere Quellen: `geojson-sources='[{"url":"…","map":{…},"filter":{…},"marker":{"category":"shop"}},{"data":{…}}]'`.
+
+## Theme aus Website-Farben
+
+Zwei, drei Farben genügen, der Rest wird abgeleitet (auch eine dunkle Fassung):
+
+```html
+<vectormap lat="51.43" lng="6.77" theme-colors='{"land":"#f4f1ea","water":"#a9cbe0","accent":"#c0392b"}'></vectormap>
+```
+
+```php
+echo Maps::map()->center(51.43, 6.77)->themeColors(['land' => '#f4f1ea', 'accent' => '#c0392b']);
+$colors = \Klxm\Maps\Theme::derive(['land' => '#f4f1ea', 'accent' => '#c0392b']);   // alle Schlüssel
+$dark   = \Klxm\Maps\Theme::darkVariant($colors);
+```
+
+Schlüssel: `land`, `water`, `green`, `farmland`, `road_major`, `road_minor`, `road_casing`, `rail`, `building`,
+`outline`, `label`, `label_halo`, `road_label`, `route_line`, `boundary`, `accent`. Dazu in gespeicherten Themes
+`halo_width` und `customize_outlines`.
+
+Eigene Themes entstehen im Backend unter *Karten → Themes*: Farben in Gruppen, Vorlagen, Kontrastprüfung,
+dunkles Gegenstück, Rückgängig, Export/Import (auch Dateien aus vector_maps für REDAXO 5).
+
+## Dunkler Modus und Barrierefreiheit
+
+- `dark-mode="auto"` (Standard) folgt der Seite: `body.rex-theme-dark` im Backend, `data-theme`/`data-bs-theme`,
+  Klasse `dark` am `<html>`, `color-scheme`, sonst `prefers-color-scheme`. Die Karte nimmt dann `theme-colors-dark`,
+  das dunkle Gegenstück des Themes oder eine abgeleitete dunkle Fassung.
+- Jede Karte ist eine benannte Region (`aria-label`), Zoom per Tastatur, Popups als Dialog mit Namen und Rückkehr des
+  Fokus, Status der Routen- und Umgebungssuche als Live-Region, Liste der Orte als Alternative zur Karte.
+- Geprüft mit axe-core (WCAG 2.0–2.2 A/AA) im hellen und dunklen Modus: Website-Karten, Picker und alle
+  Backend-Seiten ohne Verstöße.
+
+## Profile
+
+Ein Profil bündelt Vorgaben (Stil, Theme, Bedienelemente, Kategorien, GeoJSON, Picker …) unter einem Namen:
+
+```php
+namespace App\Maps;
+
+use Klxm\Maps\AsMapsProfile;
+use Klxm\Maps\MapsProfile;
+use Klxm\Maps\MapsProfileBuilder;
+
+#[AsMapsProfile('stores', label: 'Filialen')]
+final class StoresMap implements MapsProfile
+{
+    public function configure(MapsProfileBuilder $p): void
+    {
+        $p->style('positron')->height('60vh')->cluster()->markerList()->locate()
+          ->attr('categories', ['shop' => ['label' => 'Läden', 'icon' => 'shop']])
+          ->picker(style: 'positron', zoom: 15);
+    }
+}
+```
+
+Nutzen:
+
+```html
+<vectormap profile="stores" markers='[…]'></vectormap>
+```
+
+```php
+Maps::map()->profile('stores')->markers($orte);
+#[Location('Ort', profile: 'stores')]   // Formularfeld
+Location::new('position')->profile('stores');   // YForm
+```
+
+Im Modul „Karte“ gibt es eine Profilauswahl.
+
+- Der `MapsProfileBuilder` kennt alle Methoden des Builders (`Maps::map()`), dazu `picker()` und `attrs()`.
+- Vorrang: **Klasse im Code > Profil aus dem Backend > mitgeliefertes Profil** (`maps.contact`, `maps.stores`,
+  `maps.quiet`). Attribute am Element bzw. Aufrufe am Builder gewinnen immer gegen das Profil.
+- Backend *Karten → Profile* (nur Admins): Profile zusammenklicken mit Live-Vorschau, speichern, und **als PHP-Klasse
+  exportieren** (kopieren oder herunterladen). Profile aus dem Code sind dort nur lesbar.
+- Auf der Website löst der Ausgabefilter `profile="…"` auf dem Server auf; per JavaScript erzeugte Karten holen das
+  Profil einmal über den Endpunkt `maps_profile`.
+
+## PHP-API
+
+```php
+use Klxm\Maps\Maps;
+
+Maps::tag(array $attributes, string $inner = ''): string          // <vectormap …> mit maskierten Attributen
+Maps::map(): MapBuilder                                            // Builder, siehe unten
+Maps::styles(): array<string,string>                               // Kartenstile: Schlüssel → Name
+Maps::themes(): array<string,string>                               // Themes: Schlüssel → Name
+Maps::geocode(string $query, string $language = 'de'): list<array{label: string, lat: float, lng: float}>
+Maps::pickerAttributes(array $options = []): array<string,string>  // Attribute für ein Eingabefeld mit Picker
+Maps::assets(): string                                             // <link>/<script> für den <head>
+```
+
+`pickerAttributes()` versteht `style`, `theme`, `themes` (bool oder Liste), `zoom`, `language`, `button` (false =
+ohne Knopf, Picker per JS) und `profile`:
+
+```php
+<input name="ort" <?= \Redaxo\Core\View\attributes(Maps::pickerAttributes(['style' => 'positron', 'zoom' => 15])) ?>>
+```
+
+Builder (`Maps::map()`, jede Methode gibt den Builder zurück, `render()` oder `echo` gibt HTML):
+
+```php
+->center(float $lat, float $lng)   ->at(mixed $ort)   ->zoom(float)   ->height(int|string)
+->style(string)   ->theme(string)   ->themeColors(array $hell, ?array $dunkel = null)   ->language(string)
+->pitch(float)   ->bearing(float)   ->label(string)   ->profile(string|Profile)
+->marker(float $lat, float $lng, ?string $popup = null, ?string $color = null, ?string $icon = null, ?string $html = null)
+->markers(iterable)   ->cluster(bool = true)   ->markerList(bool = true)   ->fitBounds(bool = true)
+->route(?string $from = null, ?string $to = null, string $mode = 'driving', bool $panel = false,
+        bool $toLocked = false, bool $steps = true, ?string $toPopup = null)
+->mapApps(array $apps = [], ?string $target = null, ?string $label = null)
+->locate()   ->fullscreen()   ->buildings3d()   ->satellite()   ->interactive(bool)
+->geojson(string|array $data, ?string $color = null, ?float $opacity = null, ?string $popup = null)
+->regions(string $gruppe)   ->nearby(string $filter, int $radius = 1000, ?string $label = null, bool $locate = false)
+->info(string $html, string $position = 'top-left', bool $closable = false)
+->attr(string $name, mixed $value)   ->inner(string $html)   ->attributes(): array   ->render(): string
+```
+
+`->inner()` ist der Inhalt ohne JavaScript (z. B. ein Link zu OpenStreetMap).
+
+## Formularfeld, Modul, YForm
+
+**Core-Formulare** (Module, eigene Formularklassen):
+
+```php
+use Klxm\Maps\Form\Location;
+use Klxm\Maps\Point;
+
+#[Location('Ort', style: 'positron', zoom: 14)]
+public ?Point $ort = null;          // oder string: "51.430000,6.770000"
+```
+
+**Modul „Karte“** (`maps_map`): Ort, Titel, Popup, Zoom, Stil, Theme, Höhe, Route, Standort, Vollbild,
+Karten-App, Profil.
+
+**YForm 6** (`Klxm\Maps\YForm\Location`, Nachfolger von `vector_map_location`): Textfeld mit Picker, speichert
+`lat,lng`, prüft die Eingabe, zeigt in Listen einen Link zu OpenStreetMap.
+
+```php
+yield Location::new('position')->label('Ort')->pickerStyle('positron')->pickerTheme('redaxo')->pickerZoom(14)->required();
+$punkt = Location::point($record->getValue('position'));   // ?Point
+```
+
+**Beliebiges Feld:** `data-vector-picker="1"` an einem `<input>` genügt (Optionen `data-vector-picker-style`,
+`-theme`, `-themes`, `-zoom`, `-language`, `-button="0"`).
+
+Wertformat des Pickers: `"51.430000,6.770000"` (Breite, Länge, sechs Nachkommastellen, Punkt als Dezimaltrenner).
+
+## JavaScript-API
+
+```js
+await VectorMaps.ready;                          // Promise, sobald die Komponente geladen ist
+const pos = await VectorMaps.openPicker(input, { style: 'positron', zoom: 15 });
+// → {lat, lng} oder null (abgebrochen); setzt input.value = "51.430000,6.770000"
+//   und löst input/change aus (bubbles, composed)
+```
+
+Der Picker ist ein natives `<dialog>` (`showModal()`: oberste Ebene, Esc schließt, Fokus kehrt zurück).
+
+Am Element (`document.querySelector('vectormap')`):
+
+| Methode / Eigenschaft | Beschreibung |
+|---|---|
+| `map` | die `maplibregl.Map` |
+| `setMarkers(liste)`, `getMarkers()` | Marker ersetzen bzw. lesen |
+| `openMarker(index)` | zum Marker, auffächern, Popup öffnen (Promise) |
+| `setThemeColors(hell, dunkel?)`, `setDarkMode('auto'\|'on'\|'off')`, `isDark()` | Aussehen |
+| `setLanguage(lang)` | Sprache der Beschriftung |
+| `reloadGeoJson()`, `rebuild()` | Daten neu laden, Karte neu aufbauen |
+| `setInfoHtml()`, `showInfoWindow()`, `hideInfoWindow()`, `setInfoPosition()` | Infokasten |
+
+Ereignisse (am Element, steigen auf): `vectormap:ready` `{map}`, `vectormap:appearance` `{dark}`,
+`vectormap:markeropen` `{marker, markers}`.
+
+Global: `VectorMaps.geocode(query)`, `parseLatLng()`, `proxyUrl(url)`, `deriveThemeColors()`,
+`darkThemeColors()`, `isDarkPage()`, `pinIcons`, `pinShapes`, `maplibregl`.
+
+Attribute können jederzeit geändert werden (`el.setAttribute('map-style', 'dark')`); die Karte übernimmt sie ohne
+Neuaufbau, wo MapLibre das erlaubt.
+
+## Geo-Funktionen ohne Karte
+
+`Klxm\Maps\Geo` und `Klxm\Maps\Point` – für Listen, Suche, Filter:
+
+```php
+use Klxm\Maps\Geo;
+
+$p = Geo::parse('51.43, 6.77');                    // ?Point (auch Arrays, "lat;lng", "lat lng")
+$km = Geo::distance($p, Geo::parse('51.22,6.79')); // Luftlinie (Haversine)
+$box = Geo::bounds($p, 25);                        // ['south','west','north','east']
+Geo::within($q, $p, 25);                           // bool
+
+$near = Geo::nearbySql('lat', 'lng', $p, 25);      // Umkreissuche in SQL
+$sql->getArray('SELECT *, ' . $near['distance'] . ' AS km FROM shops WHERE ' . $near['where'] . ' ORDER BY km', $near['params']);
+
+$treffer = Geo::geocode('Friedrich-Wilhelm-Str. 1, Duisburg');   // list<GeoResult> (Nominatim)
+$adresse = Geo::reverse($p);                                     // ?GeoResult
+$route = Geo::route($p, $ziel, 'cycling');                       // ['distanceKm' => …, 'durationMin' => …] (OSRM)
+```
+
+Nominatim und OSRM werden 30 Tage zwischengespeichert; Nominatim höchstens einmal pro Sekunde und mit einem
+User-Agent mit dem Namen der Website abgefragt (Nutzungsbedingungen von OSM).
+
+## Ohne REDAXO / statische Seiten
+
+Die Komponente läuft auch ohne PHP. Dateien aus `assets/` (installiert unter `assets/addons/maps/`):
+
+```html
+<link rel="stylesheet" href="/assets/addons/maps/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="/assets/addons/maps/build/vectormaps.min.css">
+<script defer src="/assets/addons/maps/build/vectormaps.min.js"></script>
+
+<vectormap lat="51.43" lng="6.77" zoom="13"></vectormap>
+```
+
+`vectormaps.min.js` lädt `vectormaps.module.min.js`, MapLibre und den Worker selbst nach (Pfade relativ zur
+eigenen Adresse). Ohne Proxy-Endpunkt lädt MapLibre Stile und Kacheln **direkt** bei den Anbietern (bitte
+Datenschutzhinweis anpassen). Konfiguration per Skript vor dem Loader:
+
+```html
+<script>
+window.VectorMapsConfig = {
+    proxy: false,                      // oder 'https://example.org/index.php?rex-api-call=maps_proxy'
+    lang: 'de',
+    style: 'positron',
+    i18n: { map_label: 'Karte' }
+};
+</script>
+```
+
+Ohne Server entfallen: eigene Themes aus dem Backend (`theme-colors` geht), Regionen, Profile, Adresssuche über den
+eigenen Server (der Picker fragt dann Nominatim direkt bzw. über den angegebenen Proxy).
+
+## Proxy, Datenschutz, CSP
+
+Der Browser spricht nur mit dem eigenen Server. Endpunkte (ApiFunctions):
+
+| Endpunkt | Zweck |
+|---|---|
+| `maps_proxy` | Stile, Kacheln, Schriften, Suche, Routen – nur Adressen der Positivliste, Cache im AddOn-Cache |
+| `maps_theme` | Theme als JSON (ETag; mit `?v=` unveränderlich gecacht) |
+| `maps_theme_action` | Themes speichern/löschen/importieren (Backend, Recht `maps[]`, CSRF) |
+| `maps_regions` | Regionen als GeoJSON |
+| `maps_geocode` | Adresssuche des Pickers (nur angemeldet) |
+| `maps_profile` | Profil als JSON (für per JS erzeugte Karten) |
+
+Aufruf: `index.php?rex-api-call=maps_proxy&target_url=…`. Die Adressen kommen aus `Maps::assets()` (Basis der
+Website, nicht `origin + '/'`), funktionieren also auch in Unterordnern.
+
+**Cache:** Kacheln, Schriften und Sprites gelten so lange wie „Cache-Dauer“ (Standard 30 Tage) auf dem Server und im
+Browser (`immutable`, keine Rückfrage). Stile und TileJSON höchstens einen Tag, mit ETag/304. Vektorkacheln und JSON
+gehen gzip-komprimiert hinaus (etwa ein Viertel kleiner). Die TileJSON wird in den Stil eingebettet – eine Runde
+weniger bis zur ersten Kachel. Fällt ein Anbieter aus, gibt der Proxy die alte Fassung aus und fragt 30 Sekunden
+nicht nach.
+
+**Positivliste erweitern:** Einstellung „Weitere Proxy-Adressen“ oder Extension Point:
+
+```php
+use Redaxo\Core\ExtensionPoint\Extension;
+
+Extension::register('MAPS_PROXY_DOMAINS', static fn ($ep) => [...$ep->subject, 'https://tiles.example.org/']);
+```
+
+**CSP:** keine Inline-Skripte, keine `style`-Attribute; die Konfiguration steht in `data-maps-*` am Loader.
+Nötig sind `script-src 'self'`, `worker-src 'self' blob:`, `img-src 'self' data: blob:`, `connect-src 'self'`
+(mit Proxy). Ohne Proxy zusätzlich die Hosts der Anbieter.
+
+## Einstellungen
+
+Backend *Karten → Einstellungen* oder im Code (gewinnt, im Backend dann gesperrt):
+
+```php
+use Klxm\Maps\AsMapsSettings;
+use Klxm\Maps\MapsSettings;
+
+#[AsMapsSettings]
+final class Maps extends MapsSettings
+{
+    public function settings(): array
+    {
+        return ['default_style' => 'positron', 'default_theme' => 'redaxo', 'cache_ttl' => 60];
+    }
+}
+```
+
+Schlüssel: `load_frontend` (bool), `default_style`, `default_theme`, `language`, `proxy_extra_domains` (Liste),
+`cache_ttl` (Tage, 1–365).
+
+## Backend-Seiten
+
+- **Spielwiese:** Karte zusammenstellen, HTML- und PHP-Code kopieren, Beispiele.
+- **Themes:** Theme-Editor mit Live-Vorschau.
+- **Regionen:** Gebiete suchen (OSM-Grenzen), zu Gruppen zusammenfassen, einfärben.
+- **Profile** (Admins): Profil-Baukasten mit Vorschau und PHP-Export.
+- **Einstellungen:** Standards, Proxy-Adressen, Cache leeren.
+
+Recht: `maps[]`.
+
+## Umstieg von vector_maps
+
+| vector_maps (REDAXO 5) | Maps (REDAXO 6) |
+|---|---|
+| `<vectormap …>`-Attribute | unverändert |
+| `index.php?rex-api-call=vector_maps_proxy` | `index.php?rex-api-call=maps_proxy` (ebenso `maps_theme`, `maps_regions`, `maps_geocode`) |
+| `PickerWidget::factory()` | `Maps::pickerAttributes()` / Formularfeld `#[Location]` |
+| YForm `vector_map_location` | `Klxm\Maps\YForm\Location` (Werte bleiben `lat,lng`) |
+| Builder-Element „Vector Map“ | Modul „Karte“ bzw. Element von fluid plus |
+| Theme-Export (JSON) | im Theme-Editor importieren |
+| Extension Point `VECTOR_MAPS_PROXY_DOMAINS` | `MAPS_PROXY_DOMAINS` |
+| globale `vm…`-Funktionen | weiter vorhanden, besser `window.VectorMaps` |
+
+Neu: Gruppierung ist ab 50 Markern Standard (`cluster="off"` schaltet ab); Marker werden als Kartenebene gezeichnet
+(HTML-Pins mit `html` gehen weiter).
+
+## Entwicklung
+
+```bash
+cd build
+npm ci
+npm run build      # assets/build/*.min.js und *.min.css
+npm run vendor     # MapLibre und PMTiles nach assets/maplibre kopieren, schreibt VERSION.txt
+npm run check      # Fehler, wenn Minifizierung oder VERSION.txt nicht zum Stand passen
+npm test           # JS-Tests (build/test)
+```
+
+PHP-Tests ohne REDAXO: `phpunit -c phpunit.dist.xml` (prüft u. a. Positivliste, Maskierung, Builder, Geo,
+Einstellungen, Profile und dass jeder Sprachschlüssel in beiden Sprachdateien steht). Die GitHub-Action
+`checks.yml` führt Lint, PHPUnit, `build.mjs --check`, den Abgleich von VERSION.txt und die JS-Tests aus; Dependabot
+meldet neue MapLibre-Versionen monatlich.
+
+Neue MapLibre-Version: Version in `build/package.json` anheben, `npm install && npm run vendor && npm run build`.
+
+## Lizenz
+
+MIT. Karten © OpenStreetMap-Mitwirkende, OpenFreeMap, VersaTiles, basemap.de (BKG), Esri.

@@ -1,5 +1,29 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.0.0-beta.1 – 2026-12-11 (unveröffentlicht)
 
-- Neues AddOn: REDAXO-6-Fassung von vector_maps (in Arbeit).
+Erste Fassung für REDAXO 6, Nachfolger von vector_maps (REDAXO 5).
+
+- Komponente `<vectormap>`/`<vector-map>` mit MapLibre GL 6 (ES-Modul, klassischer Loader), CSP-tauglich ohne
+  Inline-Skript; Konfiguration über `data-maps-*` am Loader oder `window.VectorMapsConfig`.
+- Ohne Server-Endpunkte (statische Seiten) lädt die Karte direkt bei den Anbietern.
+- Proxy als ApiFunction `maps_proxy` mit Positivliste (Einstellung und Extension Point `MAPS_PROXY_DOMAINS`),
+  Kacheln `immutable`, Stile mit ETag/304, gzip, eingebettete TileJSON; weitere Endpunkte `maps_theme`,
+  `maps_theme_action`, `maps_regions`, `maps_geocode`, `maps_profile`.
+- PHP-API `Klxm\Maps\Maps` (`tag`, `map`, `styles`, `themes`, `geocode`, `pickerAttributes`, `assets`) und
+  Builder `Maps::map()->center()->zoom()->marker()->route()->render()`.
+- Geo-Funktionen ohne Karte: `Klxm\Maps\Geo` (parse, distance, bounds, within, nearbySql, geocode, reverse, route)
+  und `Klxm\Maps\Point`.
+- Koordinaten-Picker als natives `<dialog>`, `VectorMaps.openPicker()` und `VectorMaps.ready`; Wert
+  `"51.430000,6.770000"`.
+- Core-Formularfeld `#[Location]`, Modul „Karte“, YForm-Feld `Klxm\Maps\YForm\Location` (YForm optional).
+- Themes aus Website-Farben (`theme-colors`, `theme-colors-dark`, `Theme::derive()`), dunkler Modus, geprüft mit
+  axe-core (WCAG 2.2 AA).
+- Viele Marker: Gruppierung ab 50, Auffächern bei gleicher Adresse, Liste der Orte, Marker als Kartenebene.
+- Eigene Pin-Symbole (Formen, Farben, mitgelieferte Symbole, SVG aus dem Medienpool), Kategorien mit Legende.
+- Externes GeoJSON mit Zuordnung der Eigenschaften, Filtern und Aktualisierung.
+- Profile als Klassen (`#[AsMapsProfile]`), im Backend zusammenklickbar und als PHP-Klasse exportierbar.
+- Einstellungen im Code (`#[AsMapsSettings]`) oder im Backend.
+- Backend: Spielwiese, Theme-Editor, Regionen, Profile, Einstellungen – nur mit Komponenten des Cores.
+- Build mit esbuild (`build/`), PHPUnit- und Node-Tests, GitHub-Action `checks.yml`, Dependabot.
+- Entfallen gegenüber vector_maps: Builder-Element (ersetzt durch Modul bzw. fluid plus), BackendHero.
