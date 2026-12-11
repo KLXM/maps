@@ -11,4 +11,5 @@ spl_autoload_register(static function (string $class): void {
             require_once $file;
         }
     }
-});
+    // prepended: the sources of this checkout win over an installed copy of the addon in the project autoloader
+}, true, true);
