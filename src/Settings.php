@@ -60,8 +60,8 @@ final class Settings
             $clean['load_frontend'] = is_bool($v) ? $v : in_array($v, [1, '1', 'true', 'on', 'yes'], true);
         }
         foreach (['default_style', 'default_theme'] as $k) {
-            // local maps: local:<archive>[:<flavor>]
-            if (array_key_exists($k, $settings) && is_string($settings[$k]) && 1 === preg_match('/^([a-z0-9_-]{0,60}|local:[a-z0-9_-]{1,60}(:[a-z]{1,12})?)$/', $settings[$k])) {
+            // style may be a local map: local:<archive>[:<flavor>]
+            if (array_key_exists($k, $settings) && is_string($settings[$k]) && 1 === preg_match('default_style' === $k ? '/^([a-z0-9_-]{0,60}|local:[a-z0-9_-]{1,60}(:[a-z]{1,12})?)$/' : '/^[a-z0-9_-]{0,60}$/', $settings[$k])) {
                 $clean[$k] = $settings[$k];
             }
         }
