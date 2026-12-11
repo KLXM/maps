@@ -49,7 +49,7 @@ final class ThemeManager
     }
 
     /**
-     * Bereinigt einen Theme-Namen auf alphanumerische Zeichen, Bindestrich und Unterstrich.
+     * Cleans a theme name: lowercase letters, digits, hyphen and underscore.
      */
     public static function sanitizeName(string $name): string
     {
@@ -57,12 +57,12 @@ final class ThemeManager
     }
 
     /**
-     * Gibt alle gespeicherten Custom-Themes zurück.
+     * All stored custom themes, name → data.
      * @return array<string, array<string, mixed>>
      */
     public static function getCustomThemes(): array
     {
-        // je Anfrage nur einmal lesen (Backend, jede Karte, jedes Picker-Feld fragen danach)
+        // read only once per request (backend, every map and every picker field ask for them)
         if (null !== self::$cache) {
             return self::$cache;
         }
@@ -83,11 +83,8 @@ final class ThemeManager
     }
 
     /**
-     * Schlanke Zuordnung Theme-Name → Basisstil (ohne Farbwerte).
-     * Wird dem Frontend/Backend als JS-Konstante mitgegeben, damit
-     * ein Custom-Theme-Name als `map-style` sofort mit dem korrekten
-     * Basisstil geladen werden kann statt zunächst Liberty zu laden
-     * und nach dem asynchronen Theme-Fetch per setStyle() zu korrigieren.
+     * Slim map theme name → base style (without colours). Passed to the JS component, so that a custom theme name as
+     * `map-style` loads the right base style at once instead of Liberty first and a setStyle() after fetching the theme.
      *
      * @return array<string, string>
      */
@@ -102,7 +99,7 @@ final class ThemeManager
     }
 
     /**
-     * Liest ein einzelnes Theme aus dem Verzeichnis.
+     * Reads a single theme, null if it does not exist.
      * @return array<string, mixed>|null
      */
     public static function getTheme(string $name): ?array
@@ -142,9 +139,8 @@ final class ThemeManager
     }
 
     /**
-     * Speichert ein Theme. Validiert Name und Farben.
-     * Alle Farb-Schlüssel sind optional — es muss mindestens einer gesetzt sein.
-     * Unterstützt die vorhandenen 8 Legacy-Schlüssel und alle 13 erweiterten Schlüssel.
+     * Saves a theme after validating name and colours. Every colour key is optional, at least one must be set; only
+     * keys of COLOR_KEYS are kept.
      *
      * @param array<string, mixed> $colors
      */
@@ -155,15 +151,15 @@ final class ThemeManager
             return false;
         }
 
-        // Nur bekannte Farb-Schlüssel zulassen; vorhandene Werte müssen gültige Hex-Farben sein
+        // only known colour keys; given values must be valid hex colours
         $validated    = [];
         $hasAnyColor  = false;
         foreach (self::COLOR_KEYS as $key) {
             if (!isset($colors[$key]) || $colors[$key] === '') {
-                continue; // Optionale Schlüssel dürfen fehlen
+                continue; // optional keys may be missing
             }
             $value = (string) $colors[$key];
-            // Nur CSS-Hex-Farben akzeptieren (#rgb, #rrggbb, #rrggbbaa)
+            // CSS hex colours only (#rgb, #rrggbb, #rrggbbaa)
             if (!preg_match('/^#[0-9a-fA-F]{3,8}$/', $value)) {
                 return false;
             }
@@ -175,12 +171,12 @@ final class ThemeManager
             return false;
         }
 
-        // Halo-Stärke (numerisch, 0–6)
+        // halo width (number, 0–6)
         if (isset($colors['halo_width']) && $colors['halo_width'] !== '') {
             $validated['halo_width'] = max(0.0, min(6.0, round((float) $colors['halo_width'], 1)));
         }
 
-        // customize_outlines (Boolean; FormData sendet 'true'/'false' als String)
+        // customize_outlines (bool; FormData sends 'true'/'false' as string)
         if (isset($colors['customize_outlines'])) {
             $v = $colors['customize_outlines'];
             $validated['customize_outlines'] = ($v === true || $v === 1 || $v === '1' || $v === 'true');
@@ -207,7 +203,7 @@ final class ThemeManager
     }
 
     /**
-     * Löscht ein gespeichertes Theme.
+     * Deletes a stored theme.
      */
     public static function deleteTheme(string $name): bool
     {

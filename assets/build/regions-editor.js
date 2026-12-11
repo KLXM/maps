@@ -1,4 +1,21 @@
+/*
+ * maps – regions editor (backend page maps/regions). Data, endpoints and texts come from the data attributes of
+ * #vm-region-group-builder; MapLibre from the maps module (window.VectorMaps.maplibregl). No inline styles (CSP):
+ * the layout lives in regions-editor.css.
+ */
 (function vmRegionsBuilder() {
+    var maplibregl = null;
+    var I18N = {};
+
+    /** Text of the editor (lang files: maps_regions_js_<key>), placeholders {0}, {1} … */
+    function T(key) {
+        var text = Object.prototype.hasOwnProperty.call(I18N, key) ? String(I18N[key]) : key;
+        for (var i = 1; i < arguments.length; i += 1) {
+            text = text.split('{' + (i - 1) + '}').join(String(arguments[i]));
+        }
+        return text;
+    }
+
     function $(selector, root) {
         return (root || document).querySelector(selector);
     }
@@ -45,7 +62,7 @@
         return value * Math.PI / 180;
     }
 
-    // Sphärische Polygonfläche in m² (adaptiert nach geojson-area Ansatz).
+    // spherical polygon area in m² (after the geojson-area approach)
     function ringArea(ring) {
         var area = 0;
         if (!Array.isArray(ring) || ring.length < 3) {
@@ -111,7 +128,7 @@
         return fallback || '#2f855a';
     }
 
-    // Erlaubt Hex (inkl. Alpha), rgb(a) und hsl(a) – für freie Eingabe inkl. Transparenz.
+    // hex (with alpha), rgb(a) and hsl(a) – free input including transparency
     function ensureCssColor(value, fallback) {
         var color = String(value || '').trim();
         if (/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)) {
@@ -237,7 +254,7 @@
     }
 
     function buildProxyUrl(proxyBase, targetUrl) {
-        var url = new URL(proxyBase, window.location.origin);
+        var url = new URL(proxyBase, window.location.href);
         url.searchParams.set('target_url', targetUrl);
         return url.toString();
     }
@@ -311,7 +328,7 @@
             .then(function (data) {
                 var entry = Array.isArray(data) && data[0] ? data[0] : null;
                 if (!entry || !entry.geojson) {
-                    throw new Error('Keine GeoJSON-Antwort für die Stadtgrenze');
+                    throw new Error(T('no_polygon'));
                 }
 
                 return {
@@ -327,25 +344,25 @@
         var metaUrl = buildGeoBoundariesMetaUrl(countryCode3);
         var fallbackUrl = buildCountryLandFallbackUrl(countryCode3);
         if (!metaUrl) {
-            throw new Error('Kein gültiger ISO3-Ländercode für Landflächen-Import');
+            throw new Error('No valid ISO3 country code for the land area import');
         }
 
         function fetchGeoJsonGeometry(sourceUrl) {
             if (!sourceUrl) {
-                return Promise.reject(new Error('Keine Landflächen-URL verfügbar'));
+                return Promise.reject(new Error('No land area URL available'));
             }
 
             return fetch(buildProxyUrl(proxyBase, sourceUrl), { credentials: 'same-origin' })
                 .then(function (response) {
                     if (!response.ok) {
-                        throw new Error('Landflächen-Daten konnten nicht geladen werden');
+                        throw new Error('Land area data could not be loaded');
                     }
                     return response.json();
                 })
                 .then(function (raw) {
                     var geometry = extractPolygonGeometryFromGeoJson(raw);
                     if (!geometry) {
-                        throw new Error('Landflächen-Daten enthalten keine Polygon-Geometrie');
+                        throw new Error('Land area data contains no polygon geometry');
                     }
 
                     return {
@@ -359,7 +376,7 @@
         return fetch(buildProxyUrl(proxyBase, metaUrl), { credentials: 'same-origin' })
             .then(function (response) {
                 if (!response.ok) {
-                    throw new Error('geoBoundaries-Metadaten konnten nicht geladen werden');
+                    throw new Error('geoBoundaries metadata could not be loaded');
                 }
                 return response.json();
             })
@@ -368,7 +385,7 @@
                 return fetchGeoJsonGeometry(sourceUrl);
             })
             .catch(function () {
-                // Robuster Fallback, falls geoBoundaries temporär nicht erreichbar ist.
+                // fallback when geoBoundaries is not reachable
                 return fetchGeoJsonGeometry(fallbackUrl);
             });
     }
@@ -408,7 +425,7 @@
         var addresstype = String(searchItem && searchItem.addresstype || '').toLowerCase();
         var placeRank = Number(searchItem && searchItem.place_rank || 0);
 
-        // Gröbere Vereinfachung für große Flächen, feinere für Städte.
+        // coarser simplification for large areas, finer for cities
         if (addresstype === 'country' || placeRank <= 6) {
             return '0.05';
         }
@@ -658,86 +675,6 @@
         };
     }
 
-    function ensureLevelColorControlsInDom() {
-        if (document.getElementById('vm-color-country')) {
-            return;
-        }
-
-        var activeInput = document.getElementById('vm-color-active');
-        if (!activeInput) {
-            return;
-        }
-
-        var container = activeInput.closest('.col-sm-9');
-        if (!container) {
-            return;
-        }
-
-        var row = document.createElement('div');
-        row.className = 'row';
-        row.style.marginTop = '10px';
-        row.innerHTML = ''
-            + '<div class="col-sm-3" style="margin-bottom:8px">'
-            + '  <label style="font-weight:normal">Default</label>'
-            + '  <div style="display:flex;gap:6px;align-items:center">'
-            + '    <input type="color" id="vm-color-country-picker" value="#0f766e" style="width:38px;height:32px;padding:1px;border:1px solid #ccc;border-radius:4px" title="Farbe wählen">'
-            + '    <input type="text" class="form-control" id="vm-color-country" value="#0f766e" placeholder="#0f766e">'
-            + '    <input type="number" class="form-control" id="vm-opacity-country" min="0" max="100" step="1" value="42" style="width:74px" title="Deckkraft in %">'
-            + '    <span class="text-muted">%</span>'
-            + '  </div>'
-            + '</div>'
-            + '<div class="col-sm-3" style="margin-bottom:8px">'
-            + '  <label style="font-weight:normal">Primär</label>'
-            + '  <div style="display:flex;gap:6px;align-items:center">'
-            + '    <input type="color" id="vm-color-state-picker" value="#2563eb" style="width:38px;height:32px;padding:1px;border:1px solid #ccc;border-radius:4px" title="Farbe wählen">'
-            + '    <input type="text" class="form-control" id="vm-color-state" value="#2563eb" placeholder="#2563eb">'
-            + '    <input type="number" class="form-control" id="vm-opacity-state" min="0" max="100" step="1" value="42" style="width:74px" title="Deckkraft in %">'
-            + '    <span class="text-muted">%</span>'
-            + '  </div>'
-            + '</div>'
-            + '<div class="col-sm-3" style="margin-bottom:8px">'
-            + '  <label style="font-weight:normal">Sekundär</label>'
-            + '  <div style="display:flex;gap:6px;align-items:center">'
-            + '    <input type="color" id="vm-color-county-picker" value="#f59e0b" style="width:38px;height:32px;padding:1px;border:1px solid #ccc;border-radius:4px" title="Farbe wählen">'
-            + '    <input type="text" class="form-control" id="vm-color-county" value="#f59e0b" placeholder="#f59e0b">'
-            + '    <input type="number" class="form-control" id="vm-opacity-county" min="0" max="100" step="1" value="42" style="width:74px" title="Deckkraft in %">'
-            + '    <span class="text-muted">%</span>'
-            + '  </div>'
-            + '</div>'
-            + '<div class="col-sm-3" style="margin-bottom:8px">'
-            + '  <label style="font-weight:normal">Tertiär</label>'
-            + '  <div style="display:flex;gap:6px;align-items:center">'
-            + '    <input type="color" id="vm-color-city-picker" value="#2f855a" style="width:38px;height:32px;padding:1px;border:1px solid #ccc;border-radius:4px" title="Farbe wählen">'
-            + '    <input type="text" class="form-control" id="vm-color-city" value="#2f855a" placeholder="#2f855a">'
-            + '    <input type="number" class="form-control" id="vm-opacity-city" min="0" max="100" step="1" value="42" style="width:74px" title="Deckkraft in %">'
-            + '    <span class="text-muted">%</span>'
-            + '  </div>'
-            + '</div>';
-
-        var help = container.querySelector('.help-block');
-        if (help && help.parentNode) {
-            help.parentNode.insertBefore(row, help);
-        } else {
-            container.appendChild(row);
-        }
-    }
-
-    function normalizeLevelColorLabelsInDom() {
-        var map = {
-            'Staat/Land': 'Default',
-            'Bundesland/Staat': 'Primär',
-            'Landkreis/Bezirk': 'Sekundär',
-            'Stadt/Gemeinde': 'Tertiär',
-        };
-
-        Array.from(document.querySelectorAll('label')).forEach(function (label) {
-            var text = String(label.textContent || '').trim();
-            if (map[text]) {
-                label.textContent = map[text];
-            }
-        });
-    }
-
     function createBuilder(root) {
         var MAX_PRETTY_GEOJSON_FEATURES = 120;
         var MAX_BOUNDS_POINTS = 3000;
@@ -754,8 +691,6 @@
         var statCities = $('#vm-stat-cities');
         var statArea = $('#vm-stat-area');
         var form = $('#vm-region-group-form');
-        ensureLevelColorControlsInDom();
-        normalizeLevelColorLabelsInDom();
 
         var colorControls = {
             active: { text: $('#vm-color-active'), picker: $('#vm-color-active-picker') },
@@ -969,10 +904,10 @@
             }
 
             mapContainer.innerHTML = ''
-                + '<div style="height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;background:#f8f9fb;border:1px dashed #d5dce3;border-radius:6px">'
+                + '<div class="vm-rg-placeholder">'
                 + '  <div>'
-                + '    <p style="margin:0 0 10px 0;color:#5f6b7a">' + escapeHtml(statusText || 'Live-Preview ist pausiert, um den Editor flüssig zu halten.') + '</p>'
-                + '    <button type="button" class="btn btn-primary btn-sm" data-action="enable-live-preview">Live-Preview aktivieren</button>'
+                + '    <p>' + escapeHtml(statusText || T('preview_paused')) + '</p>'
+                + '    <button type="button" class="rex-button" data-variant="primary" data-size="sm" data-action="enable-live-preview">' + escapeHtml(T('preview_enable')) + '</button>'
                 + '  </div>'
                 + '</div>';
         }
@@ -986,10 +921,15 @@
                 return;
             }
 
-            if (!window.maplibregl) {
-                // MapLibre wird seit 2.0.1 nachgeladen – bis dahin warten
+            if (!maplibregl) {
+                // MapLibre comes with the maps module – wait for it
                 if (window.VectorMaps && window.VectorMaps.ready) {
-                    window.VectorMaps.ready.then(initMap);
+                    window.VectorMaps.ready.then(function () {
+                        maplibregl = window.VectorMaps.maplibregl || window.maplibregl || null;
+                        if (maplibregl) {
+                            initMap();
+                        }
+                    });
                 }
                 return;
             }
@@ -1003,7 +943,7 @@
             }
 
             map = new maplibregl.Map({
-                container: 'vm-builder-map',
+                container: mapContainer,
                 style: mapStyleUrl(),
                 center: [10.4, 51.2],
                 zoom: 5.3,
@@ -1109,20 +1049,20 @@
 
                     var feature = features[0];
                     var props = feature.properties || {};
-                    var label = props.name || 'Fläche';
+                    var label = props.name || T('area');
                     var regionLabel = props.region_name || '';
                     var info = props.info || '';
                     var url = props.url || '';
 
                     var html = '<strong>' + escapeHtml(label) + '</strong>';
                     if (regionLabel && regionLabel !== label) {
-                        html += '<br><small class="text-muted">Region: ' + escapeHtml(regionLabel) + '</small>';
+                        html += '<br><small class="rex-u-text-muted">' + escapeHtml(T('region_prefix', regionLabel)) + '</small>';
                     }
                     if (info) {
-                        html += '<div style="margin-top:6px">' + escapeHtml(info) + '</div>';
+                        html += '<div class="vm-rg-popup-line">' + escapeHtml(info) + '</div>';
                     }
                     if (url) {
-                        html += '<div style="margin-top:6px"><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Link öffnen</a></div>';
+                        html += '<div class="vm-rg-popup-line"><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">' + escapeHtml(T('open_link')) + '</a></div>';
                     }
 
                     if (popup) {
@@ -1252,7 +1192,7 @@
                 return text !== '';
             });
 
-            // Sicherheitsbremse gegen UI-Freeze bei sehr vielen Labels
+            // safety limit against a frozen UI with very many labels
             if (labelFeatures.length > 120) {
                 labelFeatures = labelFeatures.slice(0, 120);
             }
@@ -1266,26 +1206,14 @@
 
                 var isRegion = String(props.label_kind || '') === 'region';
                 var el = document.createElement('div');
-                el.className = 'vm-dom-label';
+                el.className = 'vm-dom-label' + (isRegion ? ' vm-dom-label--region' : '');
                 el.textContent = String(props.label || '').trim();
-                el.style.pointerEvents = 'none';
-                el.style.whiteSpace = 'nowrap';
-                el.style.transform = 'translate(-50%, -50%)';
-                el.style.fontFamily = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                el.style.fontSize = isRegion ? '13px' : '11px';
-                el.style.fontWeight = isRegion ? '700' : '600';
-                el.style.padding = isRegion ? '4px 8px' : '2px 6px';
-                el.style.borderRadius = isRegion ? '999px' : '8px';
-                el.style.boxShadow = isRegion ? '0 1px 4px rgba(0,0,0,.35)' : '0 1px 2px rgba(0,0,0,.2)';
-
+                // colours of the data via CSSOM (allowed by the CSP, unlike style attributes)
                 if (isRegion) {
                     el.style.background = ensureCssColor(props.label_bg, '#111827');
                     el.style.color = ensureCssColor(props.label_color, '#ffffff');
-                    el.style.border = '1px solid rgba(255,255,255,.28)';
                 } else {
-                    el.style.background = 'rgba(255,255,255,.9)';
                     el.style.color = ensureCssColor(props.label_color, '#111827');
-                    el.style.border = '1px solid rgba(17,24,39,.2)';
                 }
 
                 var marker = new maplibregl.Marker({ element: el, anchor: 'center' })
@@ -1301,9 +1229,9 @@
                 return;
             }
 
-            regionList.innerHTML = '<div class="alert alert-info" style="margin-bottom:12px">'
-                + '<i class="rex-icon fa-spinner fa-spin"></i> '
-                + escapeHtml(message || 'Lade Gruppendaten...')
+            regionList.innerHTML = '<div class="rex-alert" data-variant="info">'
+                + '<i class="rex-icon fa-solid fa-spinner fa-spin"></i> '
+                + escapeHtml(message || T('loading'))
                 + '</div>';
         }
 
@@ -1317,11 +1245,11 @@
                 return Promise.resolve(false);
             }
 
-            var url = new URL(apiBase, window.location.origin);
+            var url = new URL(apiBase, window.location.href);
             url.searchParams.set('action', 'get');
             url.searchParams.set('key', groupKey);
 
-            renderLoadingState('Gruppendaten werden nachgeladen...');
+            renderLoadingState(T('loading_group'));
 
             return fetch(url.toString(), { credentials: 'same-origin' })
                 .then(function (response) {
@@ -1333,7 +1261,7 @@
                         : null;
 
                     if (!payload) {
-                        throw new Error('Ungültige API-Antwort');
+                        throw new Error('Invalid answer of the regions endpoint');
                     }
 
                     state = normalizeState(payload);
@@ -1350,15 +1278,15 @@
                     queueSync({ fit: true, persistPayload: true });
 
                     if (gatherStats(state).cityCount > 0) {
-                        renderMapPlaceholder('Live-Preview ist pausiert. Klicke auf „Live-Preview aktivieren“, um die Karte bei Bedarf zu laden.');
+                        renderMapPlaceholder(T('preview_paused'));
                     }
 
                     return true;
                 })
                 .catch(function (error) {
                     window.console.error(error);
-                    regionList.innerHTML = '<div class="alert alert-danger" style="margin-bottom:12px">'
-                        + 'Gruppendaten konnten nicht geladen werden. Bitte Seite neu laden.'
+                    regionList.innerHTML = '<div class="rex-alert" data-variant="danger">'
+                        + escapeHtml(T('load_failed'))
                         + '</div>';
                     return false;
                 });
@@ -1530,13 +1458,13 @@
             var groupName = groupNameInput ? String(groupNameInput.value || '') : '';
 
             var stats = gatherStats(state);
-            if (statRegions) statRegions.textContent = stats.regionCount + ' Regionen';
-            if (statCities) statCities.textContent = stats.cityCount + ' Stadtflächen';
+            if (statRegions) statRegions.textContent = T('stat_regions', stats.regionCount);
+            if (statCities) statCities.textContent = T('stat_cities', stats.cityCount);
             if (statArea) statArea.textContent = stats.areaTotal.toFixed(2) + ' km²';
 
             if (!mapEnabled) {
                 if (generatedGeoJson) {
-                    generatedGeoJson.value = 'Live-Preview ist pausiert. Aktiviere sie per Klick, um die GeoJSON-Vorschau zu laden.';
+                    generatedGeoJson.value = T('preview_geojson_paused');
                 }
 
                 updatePreview({ type: 'FeatureCollection', features: [] }, false);
@@ -1553,7 +1481,7 @@
                     : JSON.stringify(geojson);
 
                 if (preview.truncated) {
-                    generatedGeoJson.value += '\n\nHinweis: Live-Vorschau gekürzt (' + preview.cityFeatureCount + ' Stadtflächen geladen), um die Oberfläche flüssig zu halten.';
+                    generatedGeoJson.value += '\n\n' + T('preview_truncated', preview.cityFeatureCount);
                 }
             }
 
@@ -1592,7 +1520,7 @@
             }
 
             if (region.busy) {
-                target.innerHTML = '<div class="list-group-item text-muted">Suche läuft…</div>';
+                target.innerHTML = '<div class="vm-rg-result rex-u-text-muted">' + escapeHtml(T('searching')) + '</div>';
                 return;
             }
 
@@ -1605,16 +1533,14 @@
                 var subtitle = [item.addresstype || '', item.type || '', item.class || ''].filter(Boolean).join(' · ');
                 var isLargeArea = !!item.isLargeArea;
                 return ''
-                    + '<div class="list-group-item">'
-                    + '  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">'
+                    + '<div class="vm-rg-result">'
                     + '    <div>'
-                    + '      <strong>' + escapeHtml(item.name || item.display_name || 'Ort') + '</strong><br>'
-                    + '      <small class="text-muted">' + escapeHtml(item.display_name || '') + '</small>'
-                    + (subtitle ? '<br><small class="text-muted">' + escapeHtml(subtitle) + '</small>' : '')
-                    + (isLargeArea ? '<br><small class="text-warning">Große Fläche: wird beim Import automatisch stark vereinfacht.</small>' : '')
+                    + '      <strong>' + escapeHtml(item.name || item.display_name || T('place')) + '</strong><br>'
+                    + '      <small class="rex-u-text-muted">' + escapeHtml(item.display_name || '') + '</small>'
+                    + (subtitle ? '<br><small class="rex-u-text-muted">' + escapeHtml(subtitle) + '</small>' : '')
+                    + (isLargeArea ? '<br><small class="rex-u-text-warning">' + escapeHtml(T('large_area')) + '</small>' : '')
                     + '    </div>'
-                    + '    <button type="button" class="btn btn-xs btn-primary" data-action="add-city" data-region-id="' + escapeHtml(region.id) + '" data-result-index="' + index + '">Stadtgrenze hinzufügen</button>'
-                    + '  </div>'
+                    + '    <button type="button" class="rex-button" data-variant="primary" data-size="xs" data-action="add-city" data-region-id="' + escapeHtml(region.id) + '" data-result-index="' + index + '">' + escapeHtml(T('add_boundary')) + '</button>'
                     + '</div>';
             }).join('');
         }
@@ -1634,7 +1560,7 @@
             }
 
             if (!state.regions.length) {
-                regionList.innerHTML = '<div class="alert alert-warning" style="margin-bottom:12px">Noch keine Region angelegt. Lege mit dem Button unten die erste Region an.</div>';
+                regionList.innerHTML = '<div class="rex-alert" data-variant="warning">' + escapeHtml(T('no_regions')) + '</div>';
                 return;
             }
 
@@ -1644,34 +1570,34 @@
                     ? visibleCities.map(function (city, cityIndex) {
                         var cityLevel = normalizeBoundaryLevel(city.boundary_level);
                         var styleOptions = [
-                            { value: 'country', label: 'Default' },
-                            { value: 'state', label: 'Primär' },
-                            { value: 'county', label: 'Sekundär' },
-                            { value: 'city', label: 'Tertiär' },
+                            { value: 'country', label: T('level_country') },
+                            { value: 'state', label: T('level_state') },
+                            { value: 'county', label: T('level_county') },
+                            { value: 'city', label: T('level_city') },
                         ].map(function (opt) {
-                            return '<option value="' + opt.value + '"' + (cityLevel === opt.value ? ' selected' : '') + '>' + opt.label + '</option>';
+                            return '<option value="' + opt.value + '"' + (cityLevel === opt.value ? ' selected' : '') + '>' + escapeHtml(opt.label) + '</option>';
                         }).join('');
 
                         return ''
-                            + '<tr' + (city.active === false ? ' class="text-muted" style="opacity:.65"' : '') + '>'
-                            + '<td><strong>' + escapeHtml(city.name) + '</strong><br><small class="text-muted">' + escapeHtml(city.display_name || '') + '</small></td>'
-                            + '<td><input type="text" class="form-control input-sm" data-field="city-label" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.label || '') + '" placeholder="leer = kein Label"></td>'
-                            + '<td><select class="form-control input-sm" data-field="city-level" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '">' + styleOptions + '</select></td>'
-                            + '<td>' + Number(city.area_km2 || 0).toFixed(2) + ' km²</td>'
-                            + '<td style="text-align:center"><input type="checkbox" data-field="city-active" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '"' + (city.active !== false ? ' checked' : '') + ' title="Stadtfläche aktiv/inaktiv"></td>'
-                            + '<td><input type="text" class="form-control input-sm" data-field="city-url" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.url || '') + '" placeholder="Optionaler Link je Stadtgebiet"></td>'
-                            + '<td><input type="text" class="form-control input-sm" data-field="city-info" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.info || '') + '" placeholder="Optionaler Info-Text"></td>'
-                            + '<td style="width:1%"><button type="button" class="btn btn-xs btn-danger" data-action="remove-city" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '">Entfernen</button></td>'
+                            + '<tr' + (city.active === false ? ' class="vm-rg-inactive"' : '') + '>'
+                            + '<td><strong>' + escapeHtml(city.name) + '</strong><br><small class="rex-u-text-muted">' + escapeHtml(city.display_name || '') + '</small></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-label" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.label || '') + '" placeholder="' + escapeHtml(T('city_label_placeholder')) + '" aria-label="' + escapeHtml(T('col_label')) + '"></td>'
+                            + '<td><select class="rex-input" data-size="sm" data-field="city-level" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" aria-label="' + escapeHtml(T('col_style')) + '">' + styleOptions + '</select></td>'
+                            + '<td class="rex-u-nowrap">' + Number(city.area_km2 || 0).toFixed(2) + ' km²</td>'
+                            + '<td class="rex-u-align-center"><input type="checkbox" data-field="city-active" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '"' + (city.active !== false ? ' checked' : '') + ' title="' + escapeHtml(T('city_active')) + '" aria-label="' + escapeHtml(T('city_active')) + '"></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-url" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.url || '') + '" placeholder="' + escapeHtml(T('city_url_placeholder')) + '" aria-label="' + escapeHtml(T('col_link')) + '"></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-info" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.info || '') + '" placeholder="' + escapeHtml(T('city_info_placeholder')) + '" aria-label="' + escapeHtml(T('col_info')) + '"></td>'
+                            + '<td class="vm-rg-shrink"><button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-city" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '">' + escapeHtml(T('remove')) + '</button></td>'
                             + '</tr>';
                     }).join('')
-                    : '<tr><td colspan="8" class="text-muted">Noch keine Stadtgrenze hinzugefügt.</td></tr>';
+                    : '<tr><td colspan="8" class="rex-u-text-muted">' + escapeHtml(T('no_cities')) + '</td></tr>';
 
                 if (!region.showAllCities && region.cities.length > MAX_VISIBLE_CITY_ROWS) {
                     cityRows += ''
                         + '<tr>'
-                        + '<td colspan="8" class="text-muted">'
-                        + 'Zur Performance werden ' + MAX_VISIBLE_CITY_ROWS + ' von ' + region.cities.length + ' Stadtflächen angezeigt. '
-                        + '<button type="button" class="btn btn-xs btn-default" data-action="show-all-cities" data-region-id="' + escapeHtml(region.id) + '">Alle anzeigen</button>'
+                        + '<td colspan="8" class="rex-u-text-muted">'
+                        + escapeHtml(T('rows_limited', MAX_VISIBLE_CITY_ROWS, region.cities.length)) + ' '
+                        + '<button type="button" class="rex-button" data-size="xs" data-action="show-all-cities" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('show_all')) + '</button>'
                         + '</td>'
                         + '</tr>';
                 }
@@ -1681,45 +1607,52 @@
                 }, 0);
 
                 return ''
-                    + '<div class="panel panel-default" data-region-id="' + escapeHtml(region.id) + '">'
-                    + '  <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:10px">'
-                    + '    <strong>Region ' + (regionIndex + 1) + '</strong>'
-                    + '    <span class="label label-default">Fläche: ' + regionArea.toFixed(2) + ' km²</span>'
-                    + '    <button type="button" class="btn btn-xs btn-danger" data-action="remove-region" data-region-id="' + escapeHtml(region.id) + '">Region löschen</button>'
+                    + '<section class="rex-section vm-rg-region" data-region-id="' + escapeHtml(region.id) + '">'
+                    + '  <header class="rex-section-header vm-rg-region-header">'
+                    + '    <strong>' + escapeHtml(T('region', regionIndex + 1)) + '</strong>'
+                    + '    <span class="rex-badge">' + escapeHtml(T('region_area', regionArea.toFixed(2))) + '</span>'
+                    + '    <button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-region" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('region_delete')) + '</button>'
+                    + '  </header>'
+                    + '  <div class="rex-section-body">'
+                    + '    <div class="vm-rg-fields">'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-name">' + escapeHtml(T('name')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-name" data-field="region-name" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.name || '') + '" placeholder="' + escapeHtml(T('name_placeholder')) + '"></div>'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-label">' + escapeHtml(T('label')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-label" data-field="region-label" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.label || '') + '" placeholder="' + escapeHtml(T('label_placeholder')) + '"></div>'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-key">' + escapeHtml(T('key')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-key" data-field="region-key" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.key || '') + '" placeholder="' + escapeHtml(T('key_placeholder')) + '"></div>'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-color">' + escapeHtml(T('color')) + '</label>'
+                    + '  <div class="vm-rg-color-controls">'
+                    + '    <input type="color" class="vm-rg-swatch" data-field="region-color-picker" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(/^#[0-9a-fA-F]{6}$/.test(region.color || '') ? region.color : '#2f855a') + '" title="' + escapeHtml(T('color_pick')) + '" aria-label="' + escapeHtml(T('color_pick')) + '">'
+                    + '    <input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-color" data-field="region-color" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.color || '') + '" placeholder="' + escapeHtml(T('color_placeholder')) + '">'
                     + '  </div>'
-                    + '  <div class="panel-body">'
-                    + '    <div class="row" style="margin-bottom:8px">'
-                    + '      <div class="col-sm-3"><label>Name</label><input type="text" class="form-control" data-field="region-name" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.name || '') + '" placeholder="z. B. Region Nord"></div>'
-                    + '      <div class="col-sm-2"><label>Region-Label</label><input type="text" class="form-control" data-field="region-label" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.label || '') + '" placeholder="leer = kein Label"></div>'
-                    + '      <div class="col-sm-3"><label>Schlüssel</label><input type="text" class="form-control" data-field="region-key" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.key || '') + '" placeholder="region-nord"></div>'
-                    + '      <div class="col-sm-2"><label>Farbe (überschreibt global)</label>'
-                    + '        <div style="display:flex;gap:4px;align-items:center">'
-                    + '          <input type="color" data-field="region-color-picker" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(/^#[0-9a-fA-F]{6}$/.test(region.color || '') ? region.color : '#2f855a') + '" style="width:34px;height:30px;padding:1px;border:1px solid #ccc;border-radius:4px" title="Farbe wählen">'
-                    + '          <input type="text" class="form-control" data-field="region-color" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.color || '') + '" placeholder="leer = global">'
-                    + '        </div>'
+                    + '</div>'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-url">' + escapeHtml(T('url')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-url" data-field="region-url" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.url || '') + '" placeholder="' + escapeHtml(T('url_placeholder')) + '"></div>'
+                    + '    </div>'
+                    + '    <div class="vm-rg-fields vm-rg-fields--wide">'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-info">' + escapeHtml(T('info')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-info" data-field="region-info" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.info || '') + '" placeholder="' + escapeHtml(T('info_placeholder')) + '"></div>'
+                    + '    </div>'
+                    + '    <div class="vm-rg-search">'
+                    + '      <div class="vm-rg-fields vm-rg-fields--search">'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-city-search">' + escapeHtml(T('search')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-city-search" data-field="city-search" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.search || '') + '" placeholder="' + escapeHtml(T('search_placeholder')) + '"></div>'
+                    + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-countrycodes">' + escapeHtml(T('countrycodes')) + '</label>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-countrycodes" data-field="countrycodes" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.countrycodes || '') + '" placeholder="' + escapeHtml(T('countrycodes_placeholder')) + '"></div>'
+                    + '<div class="vm-rg-search-action"><button type="button" class="rex-button" data-variant="primary" data-action="search-city" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('search_start')) + '</button></div>'
                     + '      </div>'
-                    + '      <div class="col-sm-3"><label>Komplette Region verlinken</label><input type="text" class="form-control" data-field="region-url" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.url || '') + '" placeholder="optional /region/kreis-1"></div>'
+                    + '      <p class="rex-u-text-muted rex-u-small">' + escapeHtml(T('search_hint')) + '</p>'
+                    + '      <div class="vm-rg-results" data-search-results="' + escapeHtml(region.id) + '"></div>'
                     + '    </div>'
-                    + '    <div class="row" style="margin-bottom:12px">'
-                    + '      <div class="col-sm-12"><label>Info zur Region (optional)</label><input type="text" class="form-control" data-field="region-info" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.info || '') + '" placeholder="Optionaler Beschreibungstext für Popup"></div>'
-                    + '    </div>'
-                    + '    <div class="well well-sm" style="margin-bottom:10px">'
-                    + '      <div class="row">'
-                    + '        <div class="col-sm-6"><label>Gebiet suchen</label><input type="text" class="form-control" data-field="city-search" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.search || '') + '" placeholder="z. B. Dortmund"></div>'
-                    + '        <div class="col-sm-3"><label>Ländercodes</label><input type="text" class="form-control" data-field="countrycodes" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.countrycodes || '') + '" placeholder="z. B. de oder leer = global"></div>'
-                    + '        <div class="col-sm-3"><label>&nbsp;</label><button type="button" class="btn btn-primary btn-block" data-action="search-city" data-region-id="' + escapeHtml(region.id) + '">Suche starten</button></div>'
-                    + '      </div>'
-                    + '      <div class="text-muted" style="margin-top:6px;font-size:12px">Suche wird erst bei Bestätigung (Button oder Enter) ausgeführt.</div>'
-                    + '      <div class="list-group" style="margin-top:10px;margin-bottom:0" data-search-results="' + escapeHtml(region.id) + '"></div>'
-                    + '    </div>'
-                    + '    <div class="table-responsive">'
-                    + '      <table class="table table-condensed table-striped" style="margin-bottom:0">'
-                    + '        <thead><tr><th>Stadtfläche</th><th>Label</th><th>Stil</th><th>Fläche</th><th>Aktiv</th><th>Link je Stadtgebiet</th><th>Info je Stadtgebiet</th><th></th></tr></thead>'
+                    + '    <div class="vm-rg-table-wrap">'
+                    + '      <table class="rex-table" data-density="compact">'
+                    + '        <thead><tr><th>' + escapeHtml(T('col_area')) + '</th><th>' + escapeHtml(T('col_label')) + '</th><th>' + escapeHtml(T('col_style')) + '</th><th>' + escapeHtml(T('col_size')) + '</th><th>' + escapeHtml(T('col_active')) + '</th><th>' + escapeHtml(T('col_link')) + '</th><th>' + escapeHtml(T('col_info')) + '</th><th></th></tr></thead>'
                     + '        <tbody>' + cityRows + '</tbody>'
                     + '      </table>'
                     + '    </div>'
                     + '  </div>'
-                    + '</div>';
+                    + '</section>';
             }).join('');
 
             state.regions.forEach(function (region) {
@@ -1778,7 +1711,7 @@
                         var address = entry && entry.address && typeof entry.address === 'object' ? entry.address : {};
                         var extratags = entry && entry.extratags && typeof entry.extratags === 'object' ? entry.extratags : {};
                         var candidate = {
-                            name: String(entry.name || entry.display_name || 'Ort'),
+                            name: String(entry.name || entry.display_name || T('place')),
                             display_name: String(entry.display_name || ''),
                             type: String(entry.type || ''),
                             class: String(entry.class || entry.category || ''),
@@ -1824,7 +1757,7 @@
                     var entry = result.entry;
                     var geometry = result.geometry;
                     if (!geometry || (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon')) {
-                        throw new Error('Gefundener Ort hat keine Polygon-Geometrie');
+                        throw new Error(T('no_polygon'));
                     }
 
                     var geometryPointCount = countGeometryPoints(geometry);
@@ -1835,7 +1768,7 @@
                     }
 
                     if (geometryPointCount > 40000) {
-                        window.alert('Die ausgewählte Fläche ist selbst nach Reduktion noch zu groß (' + geometryPointCount + ' Punkte). Bitte kleinere Ebene wählen.');
+                        window.alert(T('too_large', geometryPointCount));
                         return;
                     }
 
@@ -1847,7 +1780,7 @@
                     }
 
                     var areaSqm = geometryAreaSqm(geometry);
-                    var fallbackName = String(searchItem.name || (entry && entry.name) || 'Ort');
+                    var fallbackName = String(searchItem.name || (entry && entry.name) || T('place'));
                     var fallbackDisplayName = String(searchItem.display_name || (entry && entry.display_name) || fallbackName);
                     region.cities.push({
                         id: uid('city'),
@@ -1864,7 +1797,7 @@
                     });
                 })
                 .catch(function (error) {
-                    window.alert('Stadtgrenze konnte nicht geladen werden. Details siehe Konsole.');
+                    window.alert(T('boundary_failed'));
                     window.console.error(error);
                 })
                 .finally(function () {
@@ -2039,8 +1972,7 @@
 
                 var row = target.closest('tr');
                 if (row) {
-                    row.style.opacity = target.checked ? '' : '.65';
-                    row.classList.toggle('text-muted', !target.checked);
+                    row.classList.toggle('vm-rg-inactive', !target.checked);
                 }
 
                 queueSync();
@@ -2134,7 +2066,7 @@
             });
         }
 
-        renderMapPlaceholder('Live-Preview ist pausiert. Klicke auf „Live-Preview aktivieren“, um die Karte bei Bedarf zu laden.');
+        renderMapPlaceholder(T('preview_paused'));
         syncColorControlsFromState();
         syncOptimizeControlsFromState();
         bindColorControls();
@@ -2151,7 +2083,7 @@
         }
 
         if (gatherStats(state).cityCount > 0) {
-            renderMapPlaceholder('Live-Preview ist bei größeren Datensätzen pausiert. Klicke auf „Live-Preview aktivieren“, um die Karte bei Bedarf zu laden.');
+            renderMapPlaceholder(T('preview_paused_large'));
         }
 
         if (initialGroupKey && !dataLoadedFromApi) {
@@ -2164,58 +2096,41 @@
         if (!root) {
             return;
         }
+        I18N = safeJsonParse(root.getAttribute('data-i18n'), {});
 
-        createBuilder(root);
+        // wait for the maps module (MapLibre)
+        var ready = (window.VectorMaps && window.VectorMaps.ready) || Promise.resolve();
+        ready.then(function () {
+            maplibregl = (window.VectorMaps && window.VectorMaps.maplibregl) || window.maplibregl || null;
+            createBuilder(root);
+        });
     }
 
-    // Copy-Buttons (z. B. Einbindungscode in der Gruppenliste) – unabhängig vom Builder.
+    // copy buttons (usage code in the list of groups): [data-maps-copy="text"]
     document.addEventListener('click', function (event) {
         var target = event.target;
-        if (!(target instanceof HTMLElement)) {
+        var button = target instanceof Element ? target.closest('[data-maps-copy]') : null;
+        if (!button) {
             return;
         }
+        var text = button.getAttribute('data-maps-copy') || '';
+        var original = button.innerHTML;
+        var label = button.getAttribute('aria-label') || '';
 
-        var button = target.closest('[data-vm-copy-text]');
-        if (!(button instanceof HTMLElement)) {
-            return;
-        }
-
-        var text = button.getAttribute('data-vm-copy-text') || '';
-
-        function showFeedback(ok) {
-            var original = button.innerHTML;
-            button.innerHTML = ok ? '<i class="rex-icon fa-check"></i>' : '<i class="rex-icon fa-times"></i>';
-            button.disabled = true;
+        function feedback(ok) {
+            button.innerHTML = ok ? '<i class="rex-icon fa-solid fa-check"></i>' : '<i class="rex-icon fa-solid fa-xmark"></i>';
+            button.setAttribute('aria-label', ok ? T('copied') : T('copy_failed'));
             window.setTimeout(function () {
                 button.innerHTML = original;
-                button.disabled = false;
+                button.setAttribute('aria-label', label);
             }, 1200);
         }
 
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(function () {
-                showFeedback(true);
-            }, function () {
-                showFeedback(false);
-            });
-            return;
+            navigator.clipboard.writeText(text).then(function () { feedback(true); }, function () { feedback(false); });
+        } else {
+            feedback(false);
         }
-
-        // Fallback für unsichere Kontexte
-        var textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        var ok = false;
-        try {
-            ok = document.execCommand('copy');
-        } catch (_err) {
-            ok = false;
-        }
-        document.body.removeChild(textarea);
-        showFeedback(ok);
     });
 
     if (document.readyState === 'loading') {

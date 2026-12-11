@@ -4,6 +4,7 @@ namespace Klxm\Maps;
 
 use Redaxo\Core\Filesystem\Dir;
 use Redaxo\Core\Filesystem\File;
+use Redaxo\Core\Translation\I18n;
 
 /**
  * Region groups: regions made of boundaries (cities, counties, states, countries) with colours, links and info texts,
@@ -29,7 +30,7 @@ final class RegionGroupManager
     }
 
     /**
-     * Erlaubt Hex (inkl. Alpha), rgb(a) und hsl(a). Leerer String bei ungültiger Eingabe.
+     * Allows hex (with alpha), rgb(a) and hsl(a); the fallback (empty string) for invalid input.
      */
     private static function sanitizeCssColor(string $color, string $fallback = ''): string
     {
@@ -429,7 +430,7 @@ final class RegionGroupManager
             'geojson' => $geojson,
         ];
 
-        // ohne PRETTY_PRINT: Geometrien werden sonst um ein Vielfaches größer
+        // without PRETTY_PRINT: geometries would grow many times larger
         $json = json_encode($payloadToStore, JSON_UNESCAPED_UNICODE);
 
         return is_string($json)
@@ -518,7 +519,7 @@ final class RegionGroupManager
 
                 $cityName = trim((string) ($cityRaw['name'] ?? ''));
                 if ('' === $cityName) {
-                    $cityName = 'Unbekannter Ort';
+                    $cityName = I18n::rawMsg('maps_regions_unknown_place');
                 }
 
                 $cityUrl = trim((string) ($cityRaw['url'] ?? ''));
@@ -584,7 +585,7 @@ final class RegionGroupManager
     }
 
     /**
-     * Sphärische Ringfläche in m² (Vorzeichen je Ringrichtung).
+     * Spherical ring area in m² (sign by ring orientation).
      *
      * @param array<int, array{0: float|int, 1: float|int}> $ring
      */
@@ -724,7 +725,7 @@ final class RegionGroupManager
                 }
 
                 $geometry = $city['geometry'];
-                $cityName = (string) ($city['name'] ?? 'Ort');
+                $cityName = (string) ($city['name'] ?? I18n::rawMsg('maps_regions_js_place'));
                 $cityLabel = trim((string) ($city['label'] ?? $cityName));
                 $cityDisplayName = (string) ($city['display_name'] ?? $cityName);
                 $cityUrl = (string) ($city['url'] ?? '');

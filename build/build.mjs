@@ -1,14 +1,13 @@
 /**
- * Build-Script für das vector_maps REDAXO-AddOn
+ * Build script of the REDAXO addon maps
  *
- * Usage:
- *   node build.mjs                 – Eigene Assets minifizieren
- *   node build.mjs --update-vendor – Vendor-Assets von node_modules aktualisieren + minifizieren
- *   node build.mjs --watch         – Watch-Modus (eigene Assets)
+ *   npm run build   – minify the own assets (assets/build/*.js|css → *.min.*)
+ *   npm run vendor  – copy MapLibre GL and PMTiles from node_modules to assets/maplibre, write VERSION.txt
+ *   npm run check   – fail if a .min file is stale or assets/maplibre/VERSION.txt does not match package.json
+ *   npm run watch   – rebuild on changes
  *
- * Voraussetzung: npm install (im build/ Verzeichnis)
+ * Update MapLibre: bump the version in package.json, npm install, npm run vendor, test, commit.
  */
-
 import * as esbuild from 'esbuild';
 import { copyFileSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import { resolve, dirname } from 'path';
@@ -19,23 +18,27 @@ const addonRoot = resolve(__dirname, '..');
 const assetsDir = resolve(addonRoot, 'assets');
 const nodeModulesDir = resolve(__dirname, 'node_modules');
 
-const isWatch        = process.argv.includes('--watch');
-const isUpdateVendor = process.argv.includes('--update-vendor');
+const isWatch  = process.argv.includes('--watch');
+const isVendor = process.argv.includes('--vendor') || process.argv.includes('--update-vendor');
+const isCheck  = process.argv.includes('--check');
 
 // ---------------------------------------------------------------------------
 // Eigene Assets: Source liegt in assets/build/, Output als *.min.{js,css}
 // ---------------------------------------------------------------------------
 
 const ownJsFiles = [
-    'build/vectormaps.js',          // Lader (klassisch) – holt vectormaps.module.js per import()
-    'build/vectormaps.module.js',   // eigentliche Komponente (ES-Modul, importiert MapLibre 6)
-    'build/vectormaps_i18n.js',
+    'build/vectormaps.js',          // loader (classic script) – imports vectormaps.module.js
+    'build/vectormaps.module.js',   // the component (ES module, imports MapLibre 6)
     'build/theme-editor.js',
     'build/regions-editor.js',
+    'build/playground.js',
 ];
 
 const ownCssFiles = [
     'build/vectormaps.css',
+    'build/theme-editor.css',
+    'build/regions-editor.css',
+    'build/playground.css',
 ];
 
 /**
@@ -141,6 +144,41 @@ async function updateVendor() {
 
         console.log(`  ✓ ${srcRel} → assets/maplibre/${destName}`);
     }
+    writeFileSync(resolve(maplibreDir, 'VERSION.txt'), vendorVersions());
+    console.log('  ✓ assets/maplibre/VERSION.txt');
+}
+
+/** Versions of the vendored packages as pinned in package.json */
+function vendorVersions() {
+    const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'));
+    return ['maplibre-gl', 'pmtiles'].map((name) => `${name} ${pkg.devDependencies[name]}`).join('\n') + '\n';
+}
+
+/** --check: minified files must match a fresh build, VERSION.txt must match package.json */
+async function check() {
+    let failed = false;
+    for (const file of [...ownJsFiles, ...ownCssFiles]) {
+        const src = resolve(assetsDir, file);
+        const isJs = file.endsWith('.js');
+        const result = await esbuild.build({
+            entryPoints: [src], write: false, bundle: false, minify: true, sourcemap: false,
+            target: isJs ? ['es2020'] : undefined, logLevel: 'silent',
+        });
+        const fresh = result.outputFiles[0].text;
+        const current = existsSync(minPath(file)) ? readFileSync(minPath(file), 'utf8') : '';
+        if (fresh !== current) {
+            console.error(`  ✗ stale: ${file.replace(/\.(js|css)$/, '.min.$1')} – run npm run build`);
+            failed = true;
+        }
+    }
+    const versionFile = resolve(assetsDir, 'maplibre/VERSION.txt');
+    const current = existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : '';
+    if (current !== vendorVersions()) {
+        console.error('  ✗ assets/maplibre/VERSION.txt does not match build/package.json – run npm run vendor');
+        failed = true;
+    }
+    if (failed) process.exit(1);
+    console.log('✅ Assets are up to date.');
 }
 
 // ---------------------------------------------------------------------------
@@ -182,10 +220,12 @@ async function watch() {
 // Hauptprogramm
 // ---------------------------------------------------------------------------
 
-if (isWatch) {
+if (isCheck) {
+    await check();
+} else if (isWatch) {
     await watch();
 } else {
-    if (isUpdateVendor) {
+    if (isVendor) {
         await updateVendor();
     }
     await buildOwnAssets();

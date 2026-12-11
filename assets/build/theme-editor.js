@@ -1,45 +1,25 @@
 /**
- * Vector Maps Theme Editor
- * Wird nur auf der "Themes"-Backend-Seite geladen.
- * Verwendet vmProxyStyleUrl(), vmTransformRequest(), vmApplyTheme() aus vectormaps.js
+ * maps – theme editor (backend page maps/themes only).
+ *
+ * Configuration via data attributes of #vm-te (pages/themes.php): data-action-url (api function maps_theme_action,
+ * POST action=save|delete|import|list), data-theme-url (maps_theme, GET name=…), data-themes (custom themes),
+ * data-i18n (texts). Map helpers come from the module (window.VectorMaps) – CSP-safe: no inline scripts, colours of
+ * the swatches are set via CSSOM.
  */
 (function () {
     'use strict';
 
-    /** Farbfelder mit Bezeichnungen */
-    const COLOR_FIELDS = {
-        land:        'Land / Hintergrund',
-        water:       'Wasser',
-        green:       'Wald / dichtes Grün',
-        farmland:    'Wiesen / Felder / Parks',
-        road_major:  'Hauptstraßen',
-        road_minor:  'Nebenstraßen',
-        road_casing: 'Straßen-Outline (Casing)',
-        rail:        'Eisenbahn / Schienen',
-        building:    'Gebäude',
-        outline:     'Konturen (Gebäude, Parks)',
-        label:       'Beschriftung',
-        label_halo:  'Beschriftungs-Halo',
-        road_label:  'Straßen-Nummern (Text)',
-        route_line:  'Routing-Linie',
-    };
+    const COLOR_KEYS = [
+        'land', 'water', 'green', 'farmland', 'road_major', 'road_minor', 'road_casing', 'rail',
+        'building', 'outline', 'label', 'label_halo', 'road_label', 'route_line',
+    ];
 
-    /** Standard-Farben (OpenFreeMap Liberty-Näherungswerte) */
+    /** Default colours (approximation of OpenFreeMap Liberty) */
     const PRESET_DEFAULT = {
-        land:        '#f0ede8',
-        water:       '#9bc4d4',
-        green:       '#a8c87c',
-        farmland:    '#c8ddb0',
-        road_major:  '#ffd966',
-        road_minor:  '#ffffff',
-        road_casing: '#cfcdca',
-        rail:        '#bbbbbb',
-        building:    '#ccc8bc',
-        outline:     '#aaaaaa',
-        label:       '#333333',
-        label_halo:  '#ffffff',
-        road_label:  '#333333',
-        route_line:  '#2b7095',
+        land: '#f0ede8', water: '#9bc4d4', green: '#a8c87c', farmland: '#c8ddb0',
+        road_major: '#ffd966', road_minor: '#ffffff', road_casing: '#cfcdca', rail: '#bbbbbb',
+        building: '#ccc8bc', outline: '#aaaaaa', label: '#333333', label_halo: '#ffffff',
+        road_label: '#333333', route_line: '#2b7095',
     };
 
     const BASE_STYLES = [
@@ -48,10 +28,31 @@
         'basemap-de', 'basemap-de-gray', 'basemap-de-relief',
     ];
 
+    let root = null;
+    let api = {};
+    let i18n = {};
     let previewMap = null;
 
-    /** Initialisiert den gesamten Theme-Editor */
+    const $ = (id) => document.getElementById(id);
+
+    function T(key, ...args) {
+        let text = i18n[key] || key;
+        args.forEach((a, i) => { text = text.split('{' + i + '}').join(String(a)); });
+        return text;
+    }
+
+    function parseJson(value, fallback) {
+        try { return JSON.parse(value || '') || fallback; } catch (_) { return fallback; }
+    }
+
     function init() {
+        root = $('vm-te');
+        if (!root || root.dataset.vmTeReady) return;
+        root.dataset.vmTeReady = '1';
+        api = window.VectorMaps || {};
+        i18n = parseJson(root.dataset.i18n, {});
+
+        paintSwatches();
         initPreviewMap();
         bindBaseStyleSelect();
         bindColorInputs();
@@ -60,484 +61,375 @@
         bindThemeCards();
         bindExportButtons();
         bindImportButton();
-        // Standard-Preset als Ausgangspunkt laden
         setColors(PRESET_DEFAULT);
     }
 
-    /** Erstellt die MapLibre-Vorschaukarte */
+    /** Swatches: colour from data-color (no style attributes in the markup) */
+    function paintSwatches() {
+        root.querySelectorAll('[data-color]').forEach((el) => {
+            const color = el.dataset.color || '';
+            if (/^#[0-9a-f]{3,8}$/i.test(color)) el.style.backgroundColor = color;
+        });
+    }
+
     function initPreviewMap() {
-        const container = document.getElementById('vm-te-preview-map');
-        if (!container) return;
-        // MapLibre wird seit 2.0.1 nachgeladen – bis dahin warten
-        if (typeof maplibregl === 'undefined') {
-            if (window.VectorMaps && window.VectorMaps.ready) window.VectorMaps.ready.then(initPreviewMap);
-            return;
-        }
-        if (previewMap) return;
-
-        const selectedBaseStyle = getSelectedBaseStyle();
-
-        previewMap = new maplibregl.Map({
-            container: 'vm-te-preview-map',
-            style: vmProxyStyleUrl(selectedBaseStyle),
-            center: [13.405, 52.520], // Berlin
+        const container = $('vm-te-preview-map');
+        if (!container || previewMap || !api.maplibregl) return;
+        previewMap = new api.maplibregl.Map({
+            container,
+            style: api.vmProxyStyleUrl(getSelectedBaseStyle()),
+            validateStyle: false,
+            center: [13.405, 52.520],
             zoom: 12,
-            transformRequest: (url) => vmTransformRequest(url),
+            transformRequest: (url) => api.vmTransformRequest(url),
         });
-
-        previewMap.addControl(new maplibregl.NavigationControl({ showCompass: false }));
-
+        previewMap.addControl(new api.maplibregl.NavigationControl({ showCompass: false }));
         previewMap.on('load', () => {
-            const uiLang = (document.documentElement.lang || navigator.language || 'de').slice(0, 2);
-            if (typeof vmSetLanguage === 'function') vmSetLanguage(previewMap, uiLang);
+            const lang = ((api.config && api.config.lang) || document.documentElement.lang || 'de').slice(0, 2);
+            if (typeof api.vmSetLanguage === 'function') api.vmSetLanguage(previewMap, lang);
             applyCurrentColors();
         });
-
-        // Nach Style-Wechsel im Editor wieder einfärben
+        // colour again after a style change
         previewMap.on('styledata', () => {
-            if (!previewMap.isStyleLoaded()) return;
-            applyCurrentColors();
+            if (previewMap.isStyleLoaded()) applyCurrentColors();
         });
     }
 
     function getSelectedBaseStyle() {
-        const select = document.getElementById('vm-te-base-style');
+        const select = $('vm-te-base-style');
         const value = select ? String(select.value || '').toLowerCase() : 'liberty';
         return BASE_STYLES.includes(value) ? value : 'liberty';
     }
 
     function setSelectedBaseStyle(baseStyle) {
-        const select = document.getElementById('vm-te-base-style');
+        const select = $('vm-te-base-style');
         if (!select) return;
-        const normalized = BASE_STYLES.includes(baseStyle) ? baseStyle : 'liberty';
-        select.value = normalized;
+        select.value = BASE_STYLES.includes(baseStyle) ? baseStyle : 'liberty';
+        switchStyle(select.value);
+    }
+
+    /** Change the base style of the preview, colour it again once the new style is ready */
+    function switchStyle(name) {
+        if (!previewMap) return;
+        previewMap.setStyle(api.vmProxyStyleUrl(name));
+        previewMap.once('idle', applyCurrentColors);
     }
 
     function bindBaseStyleSelect() {
-        const select = document.getElementById('vm-te-base-style');
+        const select = $('vm-te-base-style');
         if (!select) return;
-        select.addEventListener('change', () => {
-            if (!previewMap) return;
-            const styleName = getSelectedBaseStyle();
-            previewMap.setStyle(vmProxyStyleUrl(styleName));
-        });
+        select.addEventListener('change', () => switchStyle(getSelectedBaseStyle()));
     }
 
-    /** Liest alle aktuellen Farb- und Einstellungswerte aus den Input-Feldern */
+    /** Current colours and settings of the form */
     function getCurrentColors() {
         const colors = {};
-        Object.keys(COLOR_FIELDS).forEach(key => {
-            const input = document.getElementById('vm-te-' + key);
+        COLOR_KEYS.forEach((key) => {
+            const input = $('vm-te-' + key);
             if (input) colors[key] = input.value;
         });
-        // Halo-Stärke als numerischer Wert
-        const hwInput = document.getElementById('vm-te-halo_width');
-        if (hwInput) colors.halo_width = parseFloat(hwInput.value);
-        // Outline-Checkbox
-        const cb = document.getElementById('vm-te-customize_outlines');
+        const halo = $('vm-te-halo_width');
+        if (halo) colors.halo_width = parseFloat(halo.value);
+        const cb = $('vm-te-customize_outlines');
         colors.customize_outlines = cb ? cb.checked : false;
         return colors;
     }
 
-    /** Setzt Farb- und Einstellungswerte in die Input-Felder */
+    function toggleOutlineFields() {
+        const cb = $('vm-te-customize_outlines');
+        const fields = $('vm-te-outline-fields');
+        if (cb && fields) fields.hidden = !cb.checked;
+    }
+
     function setColors(colors) {
-        Object.keys(COLOR_FIELDS).forEach(key => {
-            const input = document.getElementById('vm-te-' + key);
-            if (input && colors[key]) {
-                // Color-Input erwartet 6-stellige Hex-Farben ohne Alpha
-                const hex = colors[key].length === 4
-                    ? '#' + [...colors[key].slice(1)].map(c => c + c).join('')
-                    : colors[key].slice(0, 7);
-                input.value = hex;
+        COLOR_KEYS.forEach((key) => {
+            const input = $('vm-te-' + key);
+            const value = colors[key];
+            if (input && typeof value === 'string' && /^#[0-9a-f]{3,8}$/i.test(value)) {
+                // the colour input expects #rrggbb without alpha
+                input.value = value.length === 4 ? '#' + [...value.slice(1)].map((c) => c + c).join('') : value.slice(0, 7);
             }
         });
-        // Halo-Stärke
-        const hwInput = document.getElementById('vm-te-halo_width');
-        if (hwInput) {
+        const halo = $('vm-te-halo_width');
+        if (halo) {
             const hw = parseFloat(colors.halo_width);
-            hwInput.value = isNaN(hw) ? 1 : hw;
-            const label = document.getElementById('vm-te-halo_width_val');
-            if (label) label.textContent = hwInput.value;
+            halo.value = isNaN(hw) ? 1 : hw;
+            const label = $('vm-te-halo_width_val');
+            if (label) label.textContent = halo.value;
         }
-        // Outline-Checkbox + Sichtbarkeit der Outline-Felder
-        const cb = document.getElementById('vm-te-customize_outlines');
+        const cb = $('vm-te-customize_outlines');
         if (cb) {
             cb.checked = colors.customize_outlines === true;
-            const fields = document.getElementById('vm-te-outline-fields');
-            if (fields) fields.style.display = cb.checked ? '' : 'none';
+            toggleOutlineFields();
         }
     }
 
-    /** Wendet die aktuellen Farbpicker-Werte auf die Vorschaukarte an */
     function applyCurrentColors() {
-        if (!previewMap || !previewMap.isStyleLoaded()) return;
-        vmApplyTheme(previewMap, getCurrentColors());
+        if (!previewMap || !previewMap.isStyleLoaded() || typeof api.vmApplyTheme !== 'function') return;
+        api.vmApplyTheme(previewMap, getCurrentColors());
     }
 
-    /** Live-Update bei jeder Farb- oder Einstellungsänderung */
     function bindColorInputs() {
-        Object.keys(COLOR_FIELDS).forEach(key => {
-            const input = document.getElementById('vm-te-' + key);
-            if (!input) return;
-            input.addEventListener('input', applyCurrentColors);
+        COLOR_KEYS.forEach((key) => {
+            const input = $('vm-te-' + key);
+            if (input) input.addEventListener('input', applyCurrentColors);
         });
-        // Halo-Stärke Range-Slider
-        const hwInput = document.getElementById('vm-te-halo_width');
-        if (hwInput) {
-            hwInput.addEventListener('input', () => {
-                const label = document.getElementById('vm-te-halo_width_val');
-                if (label) label.textContent = hwInput.value;
+        const halo = $('vm-te-halo_width');
+        if (halo) {
+            halo.addEventListener('input', () => {
+                const label = $('vm-te-halo_width_val');
+                if (label) label.textContent = halo.value;
                 applyCurrentColors();
             });
         }
-        // Outline-Checkbox: Toggle Sichtbarkeit + Live-Update
-        const cb = document.getElementById('vm-te-customize_outlines');
+        const cb = $('vm-te-customize_outlines');
         if (cb) {
             cb.addEventListener('change', () => {
-                const fields = document.getElementById('vm-te-outline-fields');
-                if (fields) fields.style.display = cb.checked ? '' : 'none';
+                toggleOutlineFields();
                 applyCurrentColors();
             });
         }
     }
 
-    /** Preset-Buttons (Standard, Dark, Warm, Mono) */
     function bindPresetButtons() {
-        document.querySelectorAll('.vm-te-preset').forEach(btn => {
+        root.querySelectorAll('.vm-te-preset').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const preset = btn.dataset.preset;
-                if (preset === 'default') {
-                    setColors(PRESET_DEFAULT);
-                } else if (typeof VM_BUILT_IN_THEMES !== 'undefined' && VM_BUILT_IN_THEMES[preset]) {
-                    setColors(VM_BUILT_IN_THEMES[preset].colors);
-                }
+                const builtIn = api.VM_BUILT_IN_THEMES || {};
+                if (preset === 'default') setColors(PRESET_DEFAULT);
+                else if (builtIn[preset]) setColors(builtIn[preset].colors);
                 applyCurrentColors();
             });
         });
     }
 
-    /** Speichern-Button: sendet Formular-Daten ans Backend-API */
-    function bindSaveButton() {
-        const btn = document.getElementById('vm-te-save');
-        const msg = document.getElementById('vm-te-msg');
-        if (!btn) return;
+    /** POST to the api function maps_theme_action */
+    async function post(action, fields) {
+        const body = new FormData();
+        body.append('action', action);
+        Object.entries(fields).forEach(([k, v]) => body.append(k, v));
+        const resp = await fetch(root.dataset.actionUrl, { method: 'POST', body, credentials: 'same-origin' });
+        return resp.json();
+    }
 
+    async function fetchTheme(name) {
+        const url = new URL(root.dataset.themeUrl, location.href);
+        url.searchParams.set('name', name);
+        const resp = await fetch(url.href, { cache: 'no-store' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+    }
+
+    function usage(name, baseStyle) {
+        const code = baseStyle === 'liberty'
+            ? 'map-style="' + name + '"'
+            : 'map-style="' + baseStyle + '" theme="' + name + '"';
+        return T('usage', code);
+    }
+
+    function bindSaveButton() {
+        const btn = $('vm-te-save');
+        const msg = $('vm-te-msg');
+        if (!btn) return;
         btn.addEventListener('click', async () => {
-            const nameInput = document.getElementById('vm-te-name');
+            const nameInput = $('vm-te-name');
             const name = nameInput ? nameInput.value.trim() : '';
             if (!name) {
-                showMsg(msg, 'danger', 'Bitte einen Theme-Namen eingeben.');
+                showMsg(msg, 'danger', T('name_missing'));
+                nameInput && nameInput.focus();
                 return;
             }
-
             const colors = getCurrentColors();
             const baseStyle = getSelectedBaseStyle();
+            const fields = { name, base_style: baseStyle };
+            Object.entries(colors).forEach(([k, v]) => { fields['colors[' + k + ']'] = String(v); });
             btn.disabled = true;
-
-            const formData = new FormData();
-            formData.append('vm_theme_name', name);
-            formData.append('vm_theme_base_style', baseStyle);
-            Object.entries(colors).forEach(([k, v]) => formData.append('vm_theme_colors[' + k + ']', v));
-
             try {
-                const url = buildApiUrl('save');
-                const resp = await fetch(url, { method: 'POST', body: formData });
-                const data = await resp.json();
+                const data = await post('save', fields);
                 if (data.success) {
-                    const usage =
-                        baseStyle === 'liberty'
-                            ? 'Verwendung: <code>map-style=&quot;' + escHtml(data.name) + '&quot;</code>'
-                            : 'Verwendung: <code>map-style=&quot;' + escHtml(baseStyle) + '&quot; theme=&quot;' + escHtml(data.name) + '&quot;</code>';
-                    showMsg(msg, 'success',
-                        '✓ Theme &ldquo;<strong>' + escHtml(data.name) + '</strong>&rdquo; gespeichert! ' +
-                        usage
-                    );
+                    // previews with map-style=<name> find the base style without reload
+                    if (api.config) api.config.bases = Object.assign({}, api.config.bases || {}, { [data.name]: baseStyle });
+                    showMsg(msg, 'success', T('saved', data.name) + ' ' + usage(data.name, baseStyle));
                     setTimeout(() => window.location.reload(), 1800);
                 } else {
-                    showMsg(msg, 'danger', 'Fehler beim Speichern. Bitte Theme-Name und Farben prüfen.');
+                    showMsg(msg, 'danger', T('save_error'));
                 }
             } catch (e) {
-                showMsg(msg, 'danger', 'Netzwerkfehler: ' + escHtml(String(e)));
+                showMsg(msg, 'danger', T('network_error', String(e)));
             }
             btn.disabled = false;
         });
     }
 
-    /** Bearbeiten- und Löschen-Buttons auf Theme-Karten */
     function bindThemeCards() {
-        document.querySelectorAll('.vm-te-load-theme').forEach(btn => {
+        root.querySelectorAll('.vm-te-load-theme').forEach((btn) => {
             btn.addEventListener('click', async () => {
-                const themeName = btn.dataset.theme;
-                const origHtml  = btn.innerHTML;
-                btn.disabled    = true;
-                btn.innerHTML   = '...';
+                const name = btn.dataset.theme;
+                btn.disabled = true;
                 try {
-                    // Direkt vom Server laden – zuverlässiger als rex.vector_maps_themes
-                    const resp  = await fetch('/?rex_api_vector_maps_theme=' + encodeURIComponent(themeName));
-                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                    const theme = await resp.json();
+                    const theme = await fetchTheme(name);
                     if (theme && theme.colors) {
                         setColors(theme.colors);
                         setSelectedBaseStyle(theme.base_style || 'liberty');
-                        const nameInput = document.getElementById('vm-te-name');
-                        if (nameInput) nameInput.value = themeName;
+                        const nameInput = $('vm-te-name');
+                        if (nameInput) nameInput.value = name;
                         applyCurrentColors();
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        const editor = $('vm-te-name');
+                        if (editor) {
+                            editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            editor.focus({ preventScroll: true });
+                        }
                     }
                 } catch (e) {
-                    alert('Fehler beim Laden des Themes: ' + escHtml(String(e)));
+                    showMsg($('vm-te-import-msg'), 'danger', T('load_error', String(e)));
                 }
-                btn.disabled  = false;
-                btn.innerHTML = origHtml;
+                btn.disabled = false;
             });
         });
 
-        document.querySelectorAll('.vm-te-delete-theme').forEach(btn => {
+        // the confirmation comes from the core (data-confirm), the confirmed click arrives here
+        root.querySelectorAll('.vm-te-delete-theme').forEach((btn) => {
             btn.addEventListener('click', async () => {
-                const themeName = btn.dataset.theme;
-                if (!confirm('Theme "' + themeName + '" wirklich löschen?')) return;
-
-                const formData = new FormData();
-                formData.append('vm_theme_name', themeName);
-
                 try {
-                    const resp = await fetch(buildApiUrl('delete'), { method: 'POST', body: formData });
-                    const data = await resp.json();
-                    if (data.success) {
-                        window.location.reload();
-                    } else {
-                        alert('Fehler beim Löschen.');
-                    }
+                    const data = await post('delete', { name: btn.dataset.theme });
+                    if (data.success) window.location.reload();
+                    else showMsg($('vm-te-import-msg'), 'danger', T('delete_error'));
                 } catch (e) {
-                    alert('Netzwerkfehler beim Löschen.');
+                    showMsg($('vm-te-import-msg'), 'danger', T('network_error', String(e)));
                 }
             });
         });
     }
 
-    /**
-     * Baut die Backend-API-URL für eine Aktion.
-     * Nutzt die aktuelle Seiten-URL (REDAXO-Backend).
-     */
-    function buildApiUrl(action) {
-        const url = new URL(window.location.href);
-        // Bestehende Parameter (z. B. page=…) beibehalten – entfernt nur den API-Action-Param
-        url.searchParams.set('rex_api_vm_theme_action', action);
-        // CSRF-Token (boot.php: rex.vector_maps_theme_csrf)
-        const csrf = (window.rex && window.rex.vector_maps_theme_csrf) || {};
-        Object.entries(csrf).forEach(([k, v]) => url.searchParams.set(k, v));
-        return url.toString();
+    function download(filename, data) {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
     }
 
-    /**
-     * Lädt ein Theme (Name + colors-Objekt) als JSON-Datei herunter.
-     * @param {string} name
-     * @param {{colors?: object, [key: string]: unknown}} themeData
-     */
     function exportTheme(name, themeData) {
-        const baseStyleRaw = (themeData && typeof themeData.base_style === 'string')
-            ? themeData.base_style.toLowerCase()
-            : 'liberty';
-        const baseStyle = BASE_STYLES.includes(baseStyleRaw) ? baseStyleRaw : 'liberty';
-        const exportData = {
+        const raw = themeData && typeof themeData.base_style === 'string' ? themeData.base_style.toLowerCase() : 'liberty';
+        download(name + '.theme.json', {
             name,
-            base_style: baseStyle,
+            base_style: BASE_STYLES.includes(raw) ? raw : 'liberty',
             colors: themeData.colors || themeData,
             exported: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        };
-        const json = JSON.stringify(exportData, null, 2);
-        const blob = new Blob([json], { type: 'application/json' });
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href     = url;
-        a.download = name + '.theme.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        });
     }
 
-    /**
-     * Lädt alle eigenen Themes als gebundelte JSON-Datei herunter.
-     */
-    function exportAllThemes() {
-        const themes = (window.rex && window.rex.vector_maps_themes) ? window.rex.vector_maps_themes : {};
-        if (!Object.keys(themes).length) {
-            alert('Keine eigenen Themes vorhanden.');
-            return;
-        }
-        const exportData = {
-            vector_maps_themes: themes,
-            exported: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        };
-        const json = JSON.stringify(exportData, null, 2);
-        const blob = new Blob([json], { type: 'application/json' });
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href     = url;
-        a.download = 'vector-maps-themes.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    }
-
-    /** Export-Buttons für eigene und eingebaute Themes verdrahten */
     function bindExportButtons() {
-        // Eigene Themes: Daten vom Server über den öffentlichen API-Endpunkt holen
-        document.querySelectorAll('.vm-te-export-theme').forEach(btn => {
+        root.querySelectorAll('.vm-te-export-theme').forEach((btn) => {
             btn.addEventListener('click', async () => {
-                const themeName = btn.dataset.theme;
                 try {
-                    const resp = await fetch('/?rex_api_vector_maps_theme=' + encodeURIComponent(themeName));
-                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                    const data = await resp.json();
-                    exportTheme(themeName, data);
+                    exportTheme(btn.dataset.theme, await fetchTheme(btn.dataset.theme));
                 } catch (e) {
-                    alert('Export-Fehler: ' + String(e));
+                    showMsg($('vm-te-import-msg'), 'danger', T('export_error', String(e)));
                 }
             });
         });
-
-        // Eingebaute Themes: Daten direkt aus VM_BUILT_IN_THEMES
-        document.querySelectorAll('.vm-te-export-builtin').forEach(btn => {
+        root.querySelectorAll('.vm-te-export-builtin').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const themeName = btn.dataset.theme;
-                if (typeof VM_BUILT_IN_THEMES !== 'undefined' && VM_BUILT_IN_THEMES[themeName]) {
-                    exportTheme(themeName, VM_BUILT_IN_THEMES[themeName]);
-                } else {
-                    alert('Theme-Daten nicht gefunden.');
-                }
+                const builtIn = api.VM_BUILT_IN_THEMES || {};
+                if (builtIn[btn.dataset.theme]) exportTheme(btn.dataset.theme, builtIn[btn.dataset.theme]);
+                else showMsg($('vm-te-import-msg'), 'danger', T('not_found'));
             });
         });
-
-        // Alle-exportieren-Button
-        const exportAllBtn = document.getElementById('vm-te-export-all-btn');
-        if (exportAllBtn) exportAllBtn.addEventListener('click', exportAllThemes);
+        const all = $('vm-te-export-all-btn');
+        if (all) {
+            all.addEventListener('click', () => {
+                const themes = parseJson(root.dataset.themes, {});
+                if (!Object.keys(themes).length) {
+                    showMsg($('vm-te-import-msg'), 'warning', T('no_custom'));
+                    return;
+                }
+                // key "vector_maps_themes" stays: bundles of the REDAXO 5 addon can be imported and vice versa
+                download('maps-themes.json', { vector_maps_themes: themes, exported: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+            });
+        }
     }
 
-    /**
-     * Import-Button und verstecktes File-Input verdrahten.
-     * Unterstützt sowohl Einzel-Theme-Format ({name, colors})
-     * als auch gebundeltes Format ({vector_maps_themes: {name: {colors}}}).
-     */
+    /** Import: single theme ({name, base_style, colors}) or bundle ({vector_maps_themes: {name: {…}}}) */
     function bindImportButton() {
-        const btn       = document.getElementById('vm-te-import-btn');
-        const fileInput = document.getElementById('vm-te-import-file');
-        const msg       = document.getElementById('vm-te-import-msg');
+        const btn = $('vm-te-import-btn');
+        const fileInput = $('vm-te-import-file');
+        const msg = $('vm-te-import-msg');
         if (!btn || !fileInput) return;
-
         btn.addEventListener('click', () => fileInput.click());
-
         fileInput.addEventListener('change', async () => {
             const file = fileInput.files[0];
             if (!file) return;
-
             let parsed;
             try {
-                const text = await file.text();
-                parsed = JSON.parse(text);
+                parsed = JSON.parse(await file.text());
             } catch (e) {
-                showMsg(msg, 'danger', 'Fehler: Datei ist kein gültiges JSON. ' + escHtml(String(e)));
+                showMsg(msg, 'danger', T('import_invalid_json', String(e)));
                 fileInput.value = '';
                 return;
             }
 
-            // Gebundeltes Format ({vector_maps_themes: {...}})
-            if (parsed.vector_maps_themes && typeof parsed.vector_maps_themes === 'object') {
-                const entries = Object.entries(parsed.vector_maps_themes);
+            const bundle = parsed && (parsed.vector_maps_themes || parsed.maps_themes);
+            if (bundle && typeof bundle === 'object') {
                 let ok = 0;
                 let fail = 0;
-                for (const [themeName, themeData] of entries) {
+                for (const [name, data] of Object.entries(bundle)) {
                     try {
-                        const resp = await fetch(buildApiUrl('import'), {
-                            method: 'POST',
-                            body: (() => {
-                                const fd = new FormData();
-                                fd.append('vm_theme_name', themeName);
-                                fd.append('vm_theme_json', JSON.stringify(themeData));
-                                return fd;
-                            })(),
-                        });
-                        const result = await resp.json();
-                        result.success ? ok++ : fail++;
-                    } catch (e) {
+                        const result = await post('import', { name, json: JSON.stringify(data) });
+                        if (result.success) ok++; else fail++;
+                    } catch (_) {
                         fail++;
                     }
                 }
                 fileInput.value = '';
-                if (fail === 0) {
-                    showMsg(msg, 'success', '✓ ' + ok + ' Theme(s) erfolgreich importiert!');
-                } else {
-                    showMsg(msg, 'warning', ok + ' Theme(s) importiert, ' + fail + ' fehlgeschlagen.');
-                }
+                showMsg(msg, fail === 0 ? 'success' : 'warning', fail === 0 ? T('imported', ok) : T('import_partial', ok, fail));
                 setTimeout(() => window.location.reload(), 1800);
                 return;
             }
 
-            // Einzel-Theme-Format ({name?, colors: {...}})
-            if (!parsed.colors || typeof parsed.colors !== 'object') {
-                showMsg(msg, 'danger', 'Ungültige Theme-Datei: "colors"-Objekt fehlt.');
+            if (!parsed || !parsed.colors || typeof parsed.colors !== 'object') {
+                showMsg(msg, 'danger', T('import_no_colors'));
                 fileInput.value = '';
                 return;
             }
-
             const defaultName = file.name.replace(/\.theme\.json$|\.json$/, '');
-            const themeName   = (parsed.name || defaultName).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-
-            const formData = new FormData();
-            formData.append('vm_theme_name', themeName);
-            formData.append('vm_theme_json', JSON.stringify(parsed));
-
+            const name = String(parsed.name || defaultName).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
             try {
-                const resp   = await fetch(buildApiUrl('import'), { method: 'POST', body: formData });
-                const result = await resp.json();
+                const result = await post('import', { name, json: JSON.stringify(parsed) });
                 if (result.success) {
-                    const importedBaseStyleRaw = (parsed && typeof parsed.base_style === 'string')
-                        ? parsed.base_style.toLowerCase()
-                        : 'liberty';
-                    const importedBaseStyle = BASE_STYLES.includes(importedBaseStyleRaw)
-                        ? importedBaseStyleRaw
-                        : 'liberty';
-                    const usage =
-                        importedBaseStyle === 'liberty'
-                            ? ' Verwendung: <code>map-style=&quot;' + escHtml(result.name) + '&quot;</code>'
-                            : ' Verwendung: <code>map-style=&quot;' + escHtml(importedBaseStyle) + '&quot; theme=&quot;' + escHtml(result.name) + '&quot;</code>';
-                    showMsg(msg, 'success',
-                        '✓ Theme &ldquo;<strong>' + escHtml(result.name) + '</strong>&rdquo; importiert!' +
-                        usage
-                    );
+                    const raw = typeof parsed.base_style === 'string' ? parsed.base_style.toLowerCase() : 'liberty';
+                    showMsg(msg, 'success', T('imported', 1) + ' ' + usage(result.name, BASE_STYLES.includes(raw) ? raw : 'liberty'));
                     setTimeout(() => window.location.reload(), 1800);
                 } else {
-                    showMsg(msg, 'danger', 'Fehler beim Importieren. Bitte Theme-Format prüfen.');
+                    showMsg(msg, 'danger', T('import_error'));
                 }
             } catch (e) {
-                showMsg(msg, 'danger', 'Netzwerkfehler: ' + escHtml(String(e)));
+                showMsg(msg, 'danger', T('network_error', String(e)));
             }
             fileInput.value = '';
         });
     }
 
-    /** Zeigt eine Bootstrap-Alert-Message */
-    function showMsg(el, type, html) {
+    /** Message of the core (.rex-alert); text only, no HTML from data */
+    function showMsg(el, variant, text) {
         if (!el) return;
-        el.innerHTML = '<div class="alert alert-' + type + '" style="padding:8px 12px;margin:8px 0 0">' + html + '</div>';
+        el.replaceChildren();
+        const alert = document.createElement('div');
+        alert.className = 'rex-alert vm-te-msg';
+        alert.dataset.variant = variant;
+        alert.setAttribute('role', variant === 'danger' || variant === 'warning' ? 'alert' : 'status');
+        alert.textContent = text;
+        el.appendChild(alert);
     }
 
-    /** Einfaches HTML-Escaping */
-    function escHtml(str) {
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+    function start() {
+        (window.VectorMaps && window.VectorMaps.ready || Promise.resolve()).then(init);
     }
-
-    // jQuery ist im REDAXO-Backend immer verfügbar.
-    // $(function(){}) feuert sofort wenn DOM bereits bereit ist (sicherer als DOMContentLoaded).
-    $(function () {
-        if (document.getElementById('vm-te-preview-map')) {
-            init();
-        }
-    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+    document.addEventListener('rex:ready', start);
 })();

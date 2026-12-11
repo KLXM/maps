@@ -1,0 +1,51 @@
+/* maps – playground of the backend page "Spielwiese" (maps/demo): layout only, look from the core tokens */
+
+.maps-pg-controls {
+    --rex-grid-min: 280px;
+    --rex-grid-max: 360px;
+}
+
+.maps-pg-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rex-gutter);
+    min-width: 0;
+}
+
+.maps-pg-stage {
+    min-height: 360px;
+    border-radius: var(--rex-radius);
+    overflow: hidden;
+}
+
+.maps-pg-code {
+    min-width: 0;
+}
+
+.maps-pg-code-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.maps-pg-pre {
+    max-height: 320px;
+    margin: 0 0 var(--rex-gutter);
+    overflow: auto;
+    border: 1px solid var(--rex-color-border);
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-code-bg);
+    color: var(--rex-color-code-text);
+    font-size: 12px;
+}
+
+.maps-pg-pre code {
+    white-space: pre;
+}
+
+.rex-grid[data-layout="tiles"] vectormap {
+    margin-bottom: var(--rex-gutter);
+}

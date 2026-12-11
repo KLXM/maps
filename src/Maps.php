@@ -332,7 +332,7 @@ final class Maps
     public static function assetUrl(string $file, ?bool $min = null): string
     {
         $addon = MapsAddon::instance();
-        $min ??= !Core::isBackend() || !Core::isDebugMode();
+        $min ??= !Core::isBackend() || !Core::isDevMode();
         if ($min) {
             $minFile = (string) preg_replace('/\.(js|css)$/', '.min.$1', $file);
             if ($minFile !== $file && is_file($addon->getAssetsPath($minFile))) {

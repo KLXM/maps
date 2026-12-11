@@ -1,0 +1,128 @@
+/* maps – theme editor (backend page maps/themes): layout only, colours and sizes from the core tokens */
+
+.vm-te-heading {
+    margin: var(--rex-gutter, 20px) 0 8px;
+    font-size: var(--rex-font-size-large, 1.1rem);
+    font-weight: 600;
+}
+
+.vm-te-color-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.vm-te-color-row input[type="color"] {
+    flex: none;
+    width: 40px;
+    height: 32px;
+    padding: 2px;
+    border: 1px solid var(--rex-color-border-strong);
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-control);
+    cursor: pointer;
+}
+
+.vm-te-color-row input[type="range"] {
+    flex: none;
+    width: 100px;
+    cursor: pointer;
+}
+
+.vm-te-color-row label {
+    flex: 1;
+    margin: 0;
+    font-weight: normal;
+    cursor: pointer;
+}
+
+.vm-te-outlines {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--rex-color-border);
+}
+
+.vm-te-halo {
+    margin-top: 8px;
+}
+
+.vm-te-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 14px 0 16px;
+}
+
+.vm-te-presets > span {
+    font-weight: 600;
+}
+
+.vm-te-preview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.vm-te-preview-map {
+    width: 100%;
+    height: 460px;
+    overflow: hidden;
+    border: 1px solid var(--rex-color-border);
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-surface-muted);
+}
+
+.vm-te-msg {
+    margin-top: 8px;
+}
+
+.vm-te-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: var(--rex-gutter, 20px);
+}
+
+.vm-te-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--rex-color-border);
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-surface);
+}
+
+.vm-te-card-swatch {
+    display: flex;
+    height: 28px;
+}
+
+.vm-te-card-swatch span {
+    flex: 1;
+    background: var(--rex-color-surface-muted);
+}
+
+.vm-te-card-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+}
+
+.vm-te-card-body code {
+    font-size: 0.75rem;
+    word-break: break-all;
+}
+
+.vm-te-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+}
