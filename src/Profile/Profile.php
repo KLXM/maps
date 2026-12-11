@@ -103,7 +103,8 @@ final readonly class Profile
     {
         $clean = [];
         foreach (['style', 'theme'] as $key) {
-            if (is_string($picker[$key] ?? null) && 1 === preg_match('/^[a-z0-9_-]{1,60}$/', $picker[$key])) {
+            // style may be a local map: local:<archive>[:<flavor>]
+            if (is_string($picker[$key] ?? null) && 1 === preg_match('style' === $key ? '/^([a-z0-9_-]{1,60}|local:[a-z0-9_-]{1,60}(:[a-z]{1,12})?)$/' : '/^[a-z0-9_-]{1,60}$/', $picker[$key])) {
                 $clean[$key] = $picker[$key];
             }
         }

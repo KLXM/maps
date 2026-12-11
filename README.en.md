@@ -69,6 +69,8 @@ The scripts are only loaded on pages that contain a map or a picker (setting
 - [Profiles](#profiles)
 - [PHP API](#php-api)
 - [Form field, module, YForm](#form-field-module-yform)
+- [Drawing shapes (areas, lines, circles)](#drawing-shapes-areas-lines-circles)
+- [Offline maps (own tiles with PMTiles)](#offline-maps-own-tiles-with-pmtiles)
 - [JavaScript API](#javascript-api)
 - [Geo functions without a map](#geo-functions-without-a-map)
 - [Without REDAXO / static pages](#without-redaxo--static-pages)
@@ -470,6 +472,100 @@ $point = Location::point($record->getValue('position'));   // ?Point
 
 Value format of the picker: `"51.430000,6.770000"` (latitude, longitude, six decimal places, full stop as decimal separator).
 
+
+## Drawing shapes (areas, lines, circles)
+
+For delivery areas, catchment areas or routes the picker also draws shapes. Switch it on with
+`data-vector-picker-shapes` (or the option `shapes`); without it everything stays as before (point, `lat,lng`).
+
+- **Area** (`polygon`): click to set corners, at least three.
+- **Line** (`line`): click to set points, at least two.
+- **Circle** (`circle`): click the centre, then a point on the edge – or enter the radius in metres.
+- **Point** (`point`): like the normal picker, but as GeoJSON.
+
+Points can be dragged on the map. Without a mouse: “Set a point at the map centre” (move the map with the arrow
+keys), “Undo the last step”, “Clear the shape” and the list “Edit points” with latitude/longitude fields and a remove
+button per point.
+
+The value is **one GeoJSON Feature**: `Polygon`, `LineString`, `Point` – a circle is a `Point` with
+`properties.radius` in metres:
+
+```json
+{"type":"Feature","properties":{"radius":1500},"geometry":{"type":"Point","coordinates":[6.77,51.43]}}
+```
+
+```php
+use Klxm\Maps\Form\Shape;
+
+#[Shape('Delivery area', shapes: ['polygon', 'circle'])]
+public string $area = '';             // GeoJSON text; ?array gives the Feature as array
+
+// YForm 6 (column mediumtext)
+yield \Klxm\Maps\YForm\Shape::new('area')->label('Delivery area')->shapes('polygon', 'circle');
+
+// any field
+echo Maps::picker('area', $value, [], ['shapes' => 'polygon,line,circle']);
+```
+
+Show and evaluate:
+
+```php
+use Klxm\Maps\Shape;
+
+echo Maps::map()->shape($area, '#c0392b')->render();            // several calls = several shapes
+$feature = Shape::parse($area);                                 // checked and normalized, otherwise null
+if (Shape::contains($feature, new Point(51.43, 6.77))) { … }    // is the address inside the delivery area?
+```
+
+In HTML, `geojson='…'` with the stored value works as well: circles (point with `radius`) are drawn as areas.
+
+## Offline maps (own tiles with PMTiles)
+
+A map can come entirely from your own server – tiles, fonts and icons, without OpenFreeMap & co. It is based on a
+[PMTiles](https://docs.protomaps.com/pmtiles/) file (an archive of vector tiles) in the data folder of the addon and
+the map style of [Protomaps](https://protomaps.com/).
+
+```html
+<vectormap map-style="local:duisburg" center="51.43,6.77" zoom="13"></vectormap>
+<vectormap map-style="local:duisburg:grayscale"></vectormap>   <!-- variants: light, dark, white, grayscale, black -->
+```
+
+- `local:<name>` uses the local map `<name>` (light variant); in dark mode it switches to `:dark` by itself. Themes
+  (`theme="…"`, `theme-colors`) colour local maps as well.
+- Local maps are listed in the style choices of the settings, profiles, module and playground.
+- The file is served by the endpoint `maps_pmtiles` (HTTP range requests, strong ETag, cached for a year with the
+  version in the address, never compressed). If a file is public on your own server (e.g. in the media pool),
+  `map-style="local:/media/map.pmtiles"` works too – the web server serves it (faster); only the same origin is
+  allowed.
+- Fonts (Noto Sans: Latin, Greek, Cyrillic) and icons ship with the addon (`assets/protomaps`); rare glyph ranges are
+  fetched by the proxy from `protomaps.github.io` when needed.
+
+**Backend page “Offline maps”** (admins only):
+
+- **Create an extract:** name, source (the daily Protomaps world map, another local map or your own https address),
+  area (find a place, use the map view or enter degrees) and zoom levels. “Check size” reads only the directories and
+  reports tiles and size; “Download” then fetches only the needed bytes (HTTP range, nearby ranges merged) and writes
+  a .pmtiles file of its own. The work runs in small steps (a few seconds per request) with a progress bar and can be
+  cancelled; limit: setting `offline_max_mb` (default 2048 MB, via `#[AsMapsSettings]`).
+- **Upload** a ready-made .pmtiles file (e.g. from `pmtiles extract`), or put it via SFTP into
+  `var/data/addons/maps/pmtiles/<name>.pmtiles`.
+- List with size, zoom levels, area, preview and delete.
+
+Rough sizes: a city up to zoom 15 a few MB to some 10 MB, a German state up to zoom 14 some 100 MB, Germany up to
+zoom 14 several GB.
+
+**Console** (without the time limit of the web server):
+
+```bash
+bin/console maps:offline:extract duisburg --bbox=6.6,51.33,6.94,51.56 --max-zoom=15
+bin/console maps:offline:extract nrw --bbox=5.86,50.32,9.46,52.53 --max-zoom=13 --yes
+# --source=https://…/file.pmtiles or --source=local:<name>, --min-zoom, --max-mb
+```
+
+The extractor is plain PHP (PMTiles v3: header, directories with varints and gzip, Hilbert tile ids; no `pmtiles`
+program needed). Licences: map data © OpenStreetMap contributors (ODbL), Protomaps style and tiles BSD-3-Clause, fonts
+Noto Sans (SIL Open Font License), icons MIT (tangrams/icons) – please keep the attribution on the map visible.
+
 ## JavaScript API
 
 ```js
@@ -652,6 +748,7 @@ Keys: `load_frontend` (bool), `default_style`, `default_theme`, `language`, `pro
 - **Profiles** (admins): Profile builder with preview and PHP export.
 - **Data sources** (admins): places from YForm tables, view sources from code.
 - **Cache** (admins): size, clean up, clear, pre-fill areas.
+- **Offline maps** (admins): create, upload, preview and delete local PMTiles maps.
 - **Settings:** Defaults, proxy addresses, cache lifetime.
 
 Permission: `maps[]`.
@@ -678,7 +775,8 @@ New: Clustering is the default from 50 markers (`cluster="off"` switches it off)
 cd build
 npm ci
 npm run build      # assets/build/*.min.js and *.min.css
-npm run vendor     # copy MapLibre and PMTiles to assets/maplibre, writes VERSION.txt
+npm run vendor     # MapLibre and PMTiles to assets/maplibre, Protomaps style as ES module (protomaps.js),
+                   # Protomaps icons and fonts to assets/protomaps; writes VERSION.txt
 npm run check      # fails if minification or VERSION.txt do not match the current state
 npm test           # JS tests (build/test)
 ```
@@ -692,4 +790,7 @@ New MapLibre version: raise the version in `build/package.json`, then `npm insta
 
 ## Licence
 
-MIT. Maps © OpenStreetMap contributors, OpenFreeMap, VersaTiles, basemap.de (BKG), Esri.
+MIT. Maps © OpenStreetMap contributors, OpenFreeMap, VersaTiles, basemap.de (BKG), Esri, Protomaps.
+
+Bundled: MapLibre GL JS (BSD-3-Clause), PMTiles and Protomaps basemaps (BSD-3-Clause), Noto Sans (SIL Open Font
+License, `assets/protomaps/fonts/OFL.txt`), Protomaps icons (MIT, after tangrams/icons).

@@ -33,6 +33,14 @@ final class SettingsTest extends TestCase
         self::assertSame(['cache_ttl' => 1], Settings::clean(['cache_ttl' => -5]));
     }
 
+    public function testLocalMapStylesAndSizeLimit(): void
+    {
+        self::assertSame(['default_style' => 'local:duisburg', 'offline_max_mb' => 10], Settings::clean(['default_style' => 'local:duisburg', 'offline_max_mb' => '3']));
+        self::assertSame(['default_style' => 'local:nrw:dark'], Settings::clean(['default_style' => 'local:nrw:dark']));
+        self::assertSame([], Settings::clean(['default_style' => 'local:../x', 'default_theme' => 'local:x']));
+        self::assertSame(2048, Settings::value('offline_max_mb', [], []));
+    }
+
     public function testPrecedence(): void
     {
         $fixed = ['default_style' => 'positron'];

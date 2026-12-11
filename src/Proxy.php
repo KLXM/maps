@@ -80,6 +80,8 @@ final class Proxy
         'https://tiles.stadiamaps.com/',
         // Protomaps CDN: fonts (PMTiles setups)
         'https://cdn.protomaps.com/',
+        // Protomaps basemap assets: glyph ranges of local maps that are not bundled (non-Latin scripts)
+        'https://protomaps.github.io/basemaps-assets/',
         // OpenStreetMap community raster tiles
         'https://tile.openstreetmap.org/',
         // OSM tile mirrors

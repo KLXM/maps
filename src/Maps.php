@@ -111,7 +111,8 @@ final class Maps
         $styles['basemap-de-relief'] = 'basemap.de ' . I18n::rawMsg('maps_style_relief');
         $styles['satellite'] = I18n::rawMsg('maps_style_satellite');
 
-        return $styles;
+        // local maps: PMTiles archives on the own server (admin page maps/offline)
+        return $styles + Offline::styles();
     }
 
     /**
@@ -144,9 +145,10 @@ final class Maps
      *
      * Options: style (map style), theme (preselected theme), themes (true = all, false = none, or key → label),
      * zoom (start zoom without a value), language (map labels), button (false = no button, open via JS API),
-     * profile (map profile: its picker defaults fill the options not given).
+     * profile (map profile: its picker defaults fill the options not given), shapes (list or comma separated: point,
+     * polygon, line, circle – the picker draws shapes and the value is a GeoJSON Feature, see Shape).
      *
-     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool, profile?: string} $options
+     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool, profile?: string, shapes?: string|list<string>} $options
      * @return array<string, string>
      */
     public static function pickerAttributes(array $options = []): array
@@ -180,8 +182,32 @@ final class Maps
         if (null !== $profile) {
             $attributes['data-vector-picker-profile'] = $profile->name;
         }
+        $shapes = self::shapeTypes($options['shapes'] ?? []);
+        if ([] !== $shapes) {
+            $attributes['data-vector-picker-shapes'] = implode(',', $shapes);
+        }
 
         return $attributes;
+    }
+
+    /**
+     * Known shape types of a list or comma separated string, in the given order.
+     *
+     * @param string|list<string> $shapes
+     * @return list<string>
+     */
+    public static function shapeTypes(string|array $shapes): array
+    {
+        $list = is_array($shapes) ? $shapes : (preg_split('/[\s,]+/', $shapes) ?: []);
+        $out = [];
+        foreach ($list as $type) {
+            $type = strtolower(trim((string) $type));
+            if (in_array($type, Shape::TYPES, true) && !in_array($type, $out, true)) {
+                $out[] = $type;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -244,6 +270,12 @@ final class Maps
             // version of the custom themes: part of the theme URL, so the browser may cache them
             'themes_v' => substr(md5((string) json_encode(ThemeManager::getCustomThemes())), 0, 10),
         ];
+        // local maps (PMTiles archives): endpoint and name → version of the stored archives
+        $archives = Offline::versions();
+        if ([] !== $archives) {
+            $config['pmtiles'] = self::endpoint('maps_pmtiles');
+            $config['pmtiles_v'] = $archives;
+        }
         if (null !== Core::getUser()) {
             // address search of the own server only for logged-in users (rate limit of Nominatim)
             $config['geocode'] = self::endpoint('maps_geocode');
@@ -266,7 +298,8 @@ final class Maps
     public static function loaderAttributes(): array
     {
         $names = ['proxy' => 'data-maps-proxy', 'theme' => 'data-maps-theme', 'geocode' => 'data-maps-geocode', 'bases' => 'data-maps-bases',
-            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v', 'profile' => 'data-maps-profile'];
+            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v', 'profile' => 'data-maps-profile',
+            'pmtiles' => 'data-maps-pmtiles', 'pmtiles_v' => 'data-maps-pmtiles-v'];
         $attrs = [];
         foreach (self::jsConfig() as $key => $value) {
             if (isset($names[$key])) {
@@ -408,7 +441,8 @@ final class Maps
     /** Is this a valid style or theme key? */
     public static function isStyle(string $key): bool
     {
-        return isset(Settings::STYLES[$key]) || in_array($key, array_keys(self::themes()), true);
+        return isset(Settings::STYLES[$key]) || in_array($key, array_keys(self::themes()), true)
+            || (Offline::isLocalStyle($key) && Offline::exists(explode(':', $key)[1]));
     }
 
     /** @internal tests */

@@ -2,3 +2,4 @@
 .DS_Store
 /.phpunit.cache/
 /build/node_modules/
+.worktrees/

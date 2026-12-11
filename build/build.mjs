@@ -2,7 +2,9 @@
  * Build script of the REDAXO addon maps
  *
  *   npm run build   – minify the own assets (assets/build/*.js|css → *.min.*)
- *   npm run vendor  – copy MapLibre GL and PMTiles from node_modules to assets/maplibre, write VERSION.txt
+ *   npm run vendor  – copy MapLibre GL and PMTiles from node_modules to assets/maplibre, bundle PMTiles + Protomaps
+ *                     basemaps as ES module (assets/maplibre/protomaps.js), download the Protomaps sprites and the
+ *                     Latin/Greek/Cyrillic glyph ranges (assets/protomaps), write VERSION.txt
  *   npm run check   – fail if a .min file is stale or assets/maplibre/VERSION.txt does not match package.json
  *   npm run watch   – rebuild on changes
  *
@@ -33,6 +35,7 @@ const ownJsFiles = [
     'build/regions-editor.js',
     'build/playground.js',
     'build/profile-builder.js',
+    'build/offline.js',
 ];
 
 const ownCssFiles = [
@@ -41,6 +44,7 @@ const ownCssFiles = [
     'build/regions-editor.css',
     'build/playground.css',
     'build/profile-builder.css',
+    'build/offline.css',
 ];
 
 /**
@@ -105,6 +109,48 @@ const vendorFiles = [
     ['pmtiles/dist/pmtiles.js',                 'pmtiles.js',             true],
 ];
 
+/**
+ * ES module for local maps (PMTiles archives on the own server): PMTiles protocol + Protomaps basemap layers.
+ * Imported on demand by vectormaps.module.js (map-style="local:…").
+ */
+const esmBundles = [
+    ['vendor/protomaps.mjs', 'protomaps.js'],
+];
+
+/**
+ * Sprites and glyphs of the Protomaps basemap (github.com/protomaps/basemaps-assets, pinned commit). Fonts: SIL Open
+ * Font License (Noto Sans), sprites: MIT (derived from tangrams/icons). Only the glyph ranges for Latin, Greek and
+ * Cyrillic are bundled; other ranges are fetched through the proxy (protomaps.github.io).
+ */
+const BASEMAPS_ASSETS_COMMIT = '028c18f713baecad011301ff7a69acc39bcc2ae7';
+const BASEMAPS_FLAVORS = ['light', 'dark', 'white', 'grayscale', 'black'];
+const BASEMAPS_FONTS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
+export const BASEMAPS_GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
+
+async function downloadBasemapsAssets() {
+    const base = `https://raw.githubusercontent.com/protomaps/basemaps-assets/${BASEMAPS_ASSETS_COMMIT}/`;
+    const files = [['fonts/OFL.txt', 'fonts/OFL.txt']];
+    for (const flavor of BASEMAPS_FLAVORS) {
+        for (const suffix of ['.json', '.png', '@2x.json', '@2x.png']) {
+            files.push([`sprites/v4/${flavor}${suffix}`, `sprites/v4/${flavor}${suffix}`]);
+        }
+    }
+    for (const font of BASEMAPS_FONTS) {
+        for (const range of BASEMAPS_GLYPH_RANGES) {
+            files.push([`fonts/${encodeURIComponent(font)}/${range}.pbf`, `fonts/${font}/${range}.pbf`]);
+        }
+    }
+    const target = resolve(assetsDir, 'protomaps');
+    for (const [remote, local] of files) {
+        const resp = await fetch(base + remote);
+        if (!resp.ok) throw new Error(`download failed (${resp.status}): ${remote}`);
+        const dest = resolve(target, local);
+        mkdirSync(dirname(dest), { recursive: true });
+        writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
+    }
+    console.log(`  ✓ basemaps-assets ${BASEMAPS_ASSETS_COMMIT.slice(0, 7)} → assets/protomaps (${files.length} files)`);
+}
+
 function removeSourceMapReference(file) {
     const content = readFileSync(file, 'utf8');
     const cleaned = content.replace(/\n?\/\/[#@]\s*sourceMappingURL=.*?(?:\r?\n|$)/g, '\n');
@@ -146,6 +192,20 @@ async function updateVendor() {
 
         console.log(`  ✓ ${srcRel} → assets/maplibre/${destName}`);
     }
+    for (const [entry, destName] of esmBundles) {
+        await esbuild.build({
+            entryPoints: [resolve(__dirname, entry)],
+            outfile: resolve(maplibreDir, destName),
+            bundle: true,
+            format: 'esm',
+            minify: true,
+            target: ['es2020'],
+            legalComments: 'inline',
+            allowOverwrite: true,
+        });
+        console.log(`  ✓ ${entry} → assets/maplibre/${destName}`);
+    }
+    await downloadBasemapsAssets();
     writeFileSync(resolve(maplibreDir, 'VERSION.txt'), vendorVersions());
     console.log('  ✓ assets/maplibre/VERSION.txt');
 }
@@ -153,7 +213,8 @@ async function updateVendor() {
 /** Versions of the vendored packages as pinned in package.json */
 function vendorVersions() {
     const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'));
-    return ['maplibre-gl', 'pmtiles'].map((name) => `${name} ${pkg.devDependencies[name]}`).join('\n') + '\n';
+    return ['maplibre-gl', 'pmtiles', '@protomaps/basemaps'].map((name) => `${name} ${pkg.devDependencies[name]}`).join('\n')
+        + `\nbasemaps-assets ${BASEMAPS_ASSETS_COMMIT}\n`;
 }
 
 /** --check: minified files must match a fresh build, VERSION.txt must match package.json */

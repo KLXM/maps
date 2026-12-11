@@ -55,6 +55,7 @@ final class MapsAddon extends Addon
                 'maps/regions' => 'regions-editor',
                 'maps/demo' => 'playground',
                 'maps/profiles' => 'profile-builder',
+                'maps/offline' => 'offline',
                 default => null,
             };
             if (null !== $editor) {
@@ -71,12 +72,12 @@ final class MapsAddon extends Addon
         $main->setIcon('rex-icon fa-solid fa-map-location-dot');
         $main->setRequiredPermissions(self::PERM);
         $pages = ['demo' => 'fa-play', 'themes' => 'fa-palette', 'regions' => 'fa-draw-polygon', 'profiles' => 'fa-layer-group',
-            'sources' => 'fa-location-dot', 'cache' => 'fa-database', 'settings' => 'fa-sliders'];
+            'sources' => 'fa-location-dot', 'offline' => 'fa-cloud-arrow-down', 'cache' => 'fa-database', 'settings' => 'fa-sliders'];
         foreach ($pages as $p => $icon) {
             $page = new Page($p, I18n::msg('maps_page_' . $p))->setIcon('rex-icon fa-solid ' . $icon);
-            if (in_array($p, ['profiles', 'sources', 'cache'], true)) {
-                // admins only: profiles and sources define what editors can choose and what is public, the cache
-                // page fetches from providers (hidden in the navigation for everybody else)
+            if (in_array($p, ['profiles', 'sources', 'offline', 'cache'], true)) {
+                // admins only: profiles and sources define what editors can choose and what is public, offline and
+                // cache fetch from providers (hidden in the navigation for everybody else)
                 $page->setRequiredPermissions('isAdmin');
             }
             if ('settings' === $p) {

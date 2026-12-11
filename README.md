@@ -69,6 +69,8 @@ Die Skripte werden nur auf Seiten geladen, die eine Karte oder einen Picker enth
 - [Profile](#profile)
 - [PHP-API](#php-api)
 - [Formularfeld, Modul, YForm](#formularfeld-modul-yform)
+- [Formen zeichnen (Flächen, Linien, Kreise)](#formen-zeichnen-flächen-linien-kreise)
+- [Offline-Karten (eigene Kacheln mit PMTiles)](#offline-karten-eigene-kacheln-mit-pmtiles)
 - [JavaScript-API](#javascript-api)
 - [Geo-Funktionen ohne Karte](#geo-funktionen-ohne-karte)
 - [Ohne REDAXO / statische Seiten](#ohne-redaxo--statische-seiten)
@@ -469,6 +471,102 @@ $punkt = Location::point($record->getValue('position'));   // ?Point
 
 Wertformat des Pickers: `"51.430000,6.770000"` (Breite, Länge, sechs Nachkommastellen, Punkt als Dezimaltrenner).
 
+## Formen zeichnen (Flächen, Linien, Kreise)
+
+Für Liefergebiete, Einzugsgebiete oder Strecken zeichnet der Picker auch Formen. Eingeschaltet wird das mit
+`data-vector-picker-shapes` (bzw. der Option `shapes`); ohne diese Option bleibt alles wie bisher (Punkt, `lat,lng`).
+
+- **Fläche** (`polygon`): Eckpunkte per Klick setzen, mindestens drei.
+- **Linie** (`line`): Punkte per Klick, mindestens zwei.
+- **Kreis** (`circle`): Mittelpunkt anklicken, dann einen Punkt auf dem Rand – oder den Radius in Metern eingeben.
+- **Punkt** (`point`): wie der normale Picker, aber als GeoJSON.
+
+Punkte lassen sich auf der Karte ziehen. Ohne Maus: „Punkt in der Kartenmitte setzen“ (Karte mit den Pfeiltasten
+verschieben), „Letzten Schritt zurücknehmen“, „Form löschen“ und die Liste „Punkte bearbeiten“ mit Feldern für
+Breite und Länge und einem Knopf zum Entfernen je Punkt.
+
+Gespeichert wird **ein GeoJSON-Feature**: `Polygon`, `LineString`, `Point` – ein Kreis als `Point` mit
+`properties.radius` in Metern:
+
+```json
+{"type":"Feature","properties":{"radius":1500},"geometry":{"type":"Point","coordinates":[6.77,51.43]}}
+```
+
+```php
+use Klxm\Maps\Form\Shape;
+
+#[Shape('Liefergebiet', shapes: ['polygon', 'circle'])]
+public string $gebiet = '';           // GeoJSON-Text; ?array liefert das Feature als Array
+
+// YForm 6 (Spalte mediumtext)
+yield \Klxm\Maps\YForm\Shape::new('gebiet')->label('Liefergebiet')->shapes('polygon', 'circle');
+
+// beliebiges Feld
+echo Maps::picker('gebiet', $wert, [], ['shapes' => 'polygon,line,circle']);
+```
+
+Anzeigen und auswerten:
+
+```php
+use Klxm\Maps\Shape;
+
+echo Maps::map()->shape($gebiet, '#c0392b')->render();         // mehrere Aufrufe = mehrere Formen
+$feature = Shape::parse($gebiet);                               // geprüft und normalisiert, sonst null
+if (Shape::contains($feature, new Point(51.43, 6.77))) { … }    // liegt die Adresse im Liefergebiet?
+```
+
+Auch im HTML genügt `geojson='…'` mit dem gespeicherten Wert: Kreise (Punkt mit `radius`) zeichnet die Karte als
+Fläche.
+
+## Offline-Karten (eigene Kacheln mit PMTiles)
+
+Eine Karte kann komplett vom eigenen Server kommen – Kacheln, Schriften und Symbole, ohne OpenFreeMap & Co. Grundlage
+ist eine [PMTiles](https://docs.protomaps.com/pmtiles/)-Datei (ein Archiv mit Vektorkacheln) im Datenordner des
+AddOns und der Kartenstil von [Protomaps](https://protomaps.com/).
+
+```html
+<vectormap map-style="local:duisburg" center="51.43,6.77" zoom="13"></vectormap>
+<vectormap map-style="local:duisburg:grayscale"></vectormap>   <!-- Varianten: light, dark, white, grayscale, black -->
+```
+
+- `local:<name>` nutzt die lokale Karte `<name>` (Variante hell); im dunklen Modus wechselt sie selbst auf `:dark`.
+  Themes (`theme="…"`, `theme-colors`) färben auch lokale Karten.
+- Die lokalen Karten erscheinen in den Stil-Auswahlen von Einstellungen, Profilen, Modul und Spielwiese.
+- Die Datei liefert der Endpunkt `maps_pmtiles` aus (HTTP-Range-Anfragen, starkes ETag, mit Version in der Adresse
+  ein Jahr im Browser-Cache, nie komprimiert). Liegt eine Datei öffentlich auf dem eigenen Server (z. B. im
+  Medienpool), geht auch `map-style="local:/media/karte.pmtiles"` – dann liefert der Webserver selbst (schneller), nur
+  gleiche Herkunft ist erlaubt.
+- Schriften (Noto Sans: Latein, Griechisch, Kyrillisch) und Symbole liegen im AddOn (`assets/protomaps`); seltene
+  Schriftzeichen holt der Proxy bei Bedarf von `protomaps.github.io`.
+
+**Backend-Seite „Offline-Karten“** (nur Admins):
+
+- **Ausschnitt erstellen:** Name, Quelle (die tagesaktuelle Protomaps-Weltkarte, eine andere lokale Karte oder eine
+  eigene https-Adresse), Bereich (Ort suchen, Kartenausschnitt übernehmen oder Grad eingeben) und Zoomstufen. „Größe
+  prüfen“ liest nur die Verzeichnisse und meldet Kacheln und Größe; „Herunterladen“ holt dann nur die nötigen Bytes
+  (HTTP-Range, nahe Bereiche zusammengefasst) und schreibt eine eigene .pmtiles-Datei. Die Arbeit läuft in kleinen
+  Schritten (je wenige Sekunden pro Anfrage), mit Fortschrittsbalken, abbrechbar; Obergrenze: Einstellung
+  `offline_max_mb` (Standard 2048 MB, per `#[AsMapsSettings]`).
+- **Hochladen** einer fertigen .pmtiles-Datei (z. B. aus `pmtiles extract`), oder per SFTP nach
+  `var/data/addons/maps/pmtiles/<name>.pmtiles` legen.
+- Liste mit Größe, Zoomstufen, Bereich, Vorschau und Löschen.
+
+Richtwerte: eine Stadt bis Zoom 15 ein paar MB bis einige 10 MB, ein Bundesland bis Zoom 14 einige 100 MB,
+Deutschland bis Zoom 14 mehrere GB.
+
+**Konsole** (ohne Zeitlimit des Webservers):
+
+```bash
+bin/console maps:offline:extract duisburg --bbox=6.6,51.33,6.94,51.56 --max-zoom=15
+bin/console maps:offline:extract nrw --bbox=5.86,50.32,9.46,52.53 --max-zoom=13 --yes
+# --source=https://…/datei.pmtiles oder --source=local:<name>, --min-zoom, --max-mb
+```
+
+Der Extraktor ist reines PHP (PMTiles v3: Kopf, Verzeichnisse mit Varints und gzip, Hilbert-Kachelnummern; ein
+`pmtiles`-Programm wird nicht gebraucht). Lizenzen: Kartendaten © OpenStreetMap-Mitwirkende (ODbL), Protomaps-Stil und
+-Kacheln BSD-3-Clause, Schriften Noto Sans (SIL Open Font License), Symbole MIT (tangrams/icons) – die Quellenangabe
+auf der Karte bitte sichtbar lassen.
+
 ## JavaScript-API
 
 ```js
@@ -651,6 +749,7 @@ Schlüssel: `load_frontend` (bool), `default_style`, `default_theme`, `language`
 - **Profile** (Admins): Profil-Baukasten mit Vorschau und PHP-Export.
 - **Datenquellen** (Admins): Orte aus YForm-Tabellen, Quellen aus dem Code ansehen.
 - **Cache** (Admins): Größe, aufräumen, leeren, Gebiete vorfüllen.
+- **Offline-Karten** (Admins): lokale PMTiles-Karten erstellen, hochladen, ansehen, löschen.
 - **Einstellungen:** Standards, Proxy-Adressen, Cache-Dauer.
 
 Recht: `maps[]`.
@@ -677,7 +776,8 @@ Neu: Gruppierung ist ab 50 Markern Standard (`cluster="off"` schaltet ab); Marke
 cd build
 npm ci
 npm run build      # assets/build/*.min.js und *.min.css
-npm run vendor     # MapLibre und PMTiles nach assets/maplibre kopieren, schreibt VERSION.txt
+npm run vendor     # MapLibre und PMTiles nach assets/maplibre, Protomaps-Stil als ES-Modul (protomaps.js),
+                   # Protomaps-Symbole und -Schriften nach assets/protomaps; schreibt VERSION.txt
 npm run check      # Fehler, wenn Minifizierung oder VERSION.txt nicht zum Stand passen
 npm test           # JS-Tests (build/test)
 ```
@@ -691,4 +791,7 @@ Neue MapLibre-Version: Version in `build/package.json` anheben, `npm install && 
 
 ## Lizenz
 
-MIT. Karten © OpenStreetMap-Mitwirkende, OpenFreeMap, VersaTiles, basemap.de (BKG), Esri.
+MIT. Karten © OpenStreetMap-Mitwirkende, OpenFreeMap, VersaTiles, basemap.de (BKG), Esri, Protomaps.
+
+Mitgeliefert: MapLibre GL JS (BSD-3-Clause), PMTiles und Protomaps basemaps (BSD-3-Clause), Noto Sans
+(SIL Open Font License, `assets/protomaps/fonts/OFL.txt`), Protomaps-Symbole (MIT, nach tangrams/icons).

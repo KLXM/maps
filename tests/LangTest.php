@@ -52,7 +52,8 @@ final class LangTest extends TestCase
         $missing = [];
         // every quoted maps_… string is a lang key, except these identifiers (API functions, module, CSRF, config)
         $notKeys = ['maps_geocode', 'maps_map', 'maps_profile', 'maps_profiles', 'maps_proxy', 'maps_regions',
-            'maps_settings', 'maps_theme', 'maps_theme_action', 'maps_source', 'maps_sources'];
+            'maps_settings', 'maps_theme', 'maps_theme_action', 'maps_source', 'maps_sources', 'maps_offline', 'maps_pmtiles',
+            'maps_extract'];
         $patterns = ['/[\'"](maps_[a-z0-9_]*[a-z0-9])[\'"]/', '/translate:(maps_[a-z0-9_]*[a-z0-9])/'];
         foreach ($files as $file) {
             $code = (string) file_get_contents($file);
