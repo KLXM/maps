@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-beta.3 – 2026-12-11
+
+- Popups bleiben ganz in der Karte: Öffnet sich ein Popup am Rand (z. B. „3 Orte an dieser Adresse“), verschiebt sich die Karte, bis es vollständig zu sehen ist. Lange Listen mehrerer Orte scrollen im Popup und passen sich der Höhe der Karte an.
+
 ## 1.0.0-beta.2 – 2026-12-11
 
 - Knopf „In Karten-App öffnen“ bzw. „Route planen“ auf der Karte: Die Beschriftung war auf 29 px Breite gequetscht (Vorgabe von MapLibre für Knöpfe in Steuergruppen). Er ist jetzt so breit wie sein Text.

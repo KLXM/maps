@@ -3354,6 +3354,7 @@ function vmBindPopupA11y(marker, popup, el = null) {
     popup.on('open', () => {
         const popupEl = popup.getElement();
         if (!popupEl) return;
+        vmKeepPopupInView(popup);
 
         popupEl.setAttribute('role', 'dialog');
         popupEl.setAttribute('aria-modal', 'false');
@@ -3396,6 +3397,7 @@ function vmBindFeaturePopupA11y(map, popup, el = null) {
     popup.on('open', () => {
         const popupEl = popup.getElement();
         if (!popupEl) return;
+        vmKeepPopupInView(popup);
 
         popupEl.setAttribute('role', 'dialog');
         popupEl.setAttribute('aria-modal', 'false');
@@ -3921,6 +3923,7 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, sym = 
         .setLngLat(lngLat)
         .setDOMContent(wrap)
         .addTo(map);
+    vmKeepPopupInView(popup);
     const popupEl = popup.getElement();
     popupEl.setAttribute('role', 'dialog');
     popupEl.setAttribute('aria-label', label);
@@ -3944,6 +3947,30 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, sym = 
         detail: { marker: members.length === 1 ? Object.assign({}, members[0]) : null, markers: members.map((m) => Object.assign({}, m)) },
     }));
     return popup;
+}
+
+/**
+ * Keep an open popup inside the map: limit the height of a list of places to the map and pan the map
+ * so that the whole popup is visible (a popup at the edge would otherwise be cut off).
+ */
+function vmKeepPopupInView(popup) {
+    requestAnimationFrame(() => {
+        const map = popup._map;
+        const popupEl = popup.getElement();
+        if (!map || !popupEl) return;
+        const box = map.getContainer().getBoundingClientRect();
+        const list = popupEl.querySelector('.vm-popup-stack');
+        if (list) list.style.maxHeight = Math.max(80, Math.min(220, box.height - 140)) + 'px';
+        const r = popupEl.getBoundingClientRect();
+        const pad = 10;
+        let dx = 0;
+        let dy = 0;
+        if (r.top < box.top + pad) dy = r.top - box.top - pad;
+        else if (r.bottom > box.bottom - pad) dy = Math.min(r.bottom - box.bottom + pad, r.top - box.top - pad);
+        if (r.left < box.left + pad) dx = r.left - box.left - pad;
+        else if (r.right > box.right - pad) dx = Math.min(r.right - box.right + pad, r.left - box.left - pad);
+        if (dx || dy) map.panBy([dx, dy], { duration: vmReducedMotion() ? 0 : 250 });
+    });
 }
 
 /** Close the marker popup; true when one was open. restoreFocus=false when another popup replaces it */
