@@ -1,5 +1,15 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Offline-Karten: `map-style="local:<name>"` zeigt eine PMTiles-Datei vom eigenen Server mit dem Kartenstil von Protomaps (Varianten `:dark`, `:white`, `:grayscale`, `:black`; im dunklen Modus automatisch `:dark`; Themes färben auch lokale Karten). Kacheln, Schriften und Symbole kommen vom eigenen Server: Endpunkt `maps_pmtiles` mit HTTP-Range, starkem ETag und langem Browser-Cache, Schriften (Noto Sans, Latein/Griechisch/Kyrillisch) und Symbole als Assets; seltene Schriftzeichen über den Proxy (neu in der Positivliste: `protomaps.github.io/basemaps-assets/`). Auch `local:/media/karte.pmtiles` (Datei des eigenen Hosts).
+- Neue Backend-Seite „Offline-Karten“ (nur Admins): Ausschnitt aus der tagesaktuellen Protomaps-Weltkarte erstellen – Bereich per Ortssuche, Kartenausschnitt oder Gradangaben, Zoomstufen, Größe prüfen, dann in kleinen Schritten herunterladen (nur die nötigen Bytes per HTTP-Range, Fortschritt, Abbrechen, Obergrenze `offline_max_mb`). Dazu Hochladen fertiger .pmtiles-Dateien, Vorschau und Löschen. Konsole: `bin/console maps:offline:extract`.
+- PMTiles v3 in PHP (`Klxm\Maps\PmTiles\…`): Kopf, Verzeichnisse, Hilbert-Kachelnummern, Lesen, Schreiben und Ausschneiden – ohne externes Programm.
+- Picker zeichnet Formen: mit `data-vector-picker-shapes="polygon,line,circle,point"` (Option `shapes`) Flächen, Linien, Kreise (Mittelpunkt + Radius) und Punkte, gespeichert als GeoJSON-Feature (Kreis = Punkt mit `properties.radius` in Metern). Punkte ziehen, Liste mit Feldern für Breite/Länge, „Punkt in der Kartenmitte setzen“, Zurücknehmen, Löschen – auch ohne Maus bedienbar. Ohne die Option bleibt der Picker unverändert (`lat,lng`).
+- Neue Formularfelder `#[Shape]` (Core-Formulare) und `Klxm\Maps\YForm\Shape`, Hilfsklasse `Klxm\Maps\Shape` (`parse`, `contains` für Liefergebiete), Builder `->shape()`. Karten zeichnen Kreise aus GeoJSON (Punkt mit `radius`) als Fläche.
+- Adresssuche liefert zusätzlich den Bereich des Orts (`bounds`).
+- PHPUnit nutzt die Quellen des Checkouts auch dann, wenn das AddOn im Projekt installiert ist.
+
 ## 1.0.0-beta.5 – 2026-12-11
 
 - Browser-Cache: Proxy und die Endpunkte für Themes, Regionen und Profile antworten auch dann mit „304 Not Modified“, wenn der Webserver beim Komprimieren schwache ETags (`W/"…"`) setzt oder der Browser mehrere ETags schickt. Vergleich nach RFC 9110 wie im REDAXO-Core (redaxo/core#6868).
