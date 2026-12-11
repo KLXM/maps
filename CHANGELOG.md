@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-beta.1 – 2026-12-11 (unveröffentlicht)
+## 1.0.0-beta.1 – 2026-12-11
 
 Erste Fassung für REDAXO 6, Nachfolger von vector_maps (REDAXO 5).
 
