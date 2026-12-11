@@ -59,6 +59,7 @@
     if (d.mapsLang) config.lang = d.mapsLang;
     if (d.mapsStyle) config.style = d.mapsStyle;
     if (d.mapsThemeDefault) config.theme_default = d.mapsThemeDefault;
+    if (d.mapsThemesV) config.themes_v = d.mapsThemesV;
     var bases = parseJson(d.mapsBases);
     if (bases) config.bases = Object.assign({}, config.bases || {}, bases);
     var i18n = parseJson(d.mapsI18n);

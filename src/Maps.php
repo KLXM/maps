@@ -225,6 +225,8 @@ final class Maps
             'bases' => ThemeManager::getBaseStyleMap(),
             'i18n' => self::jsTexts(),
             'style' => (string) $addon->setting('default_style'),
+            // version of the custom themes: part of the theme URL, so the browser may cache them
+            'themes_v' => substr(md5((string) json_encode(ThemeManager::getCustomThemes())), 0, 10),
         ];
         if (null !== Core::getUser()) {
             // address search of the own server only for logged-in users (rate limit of Nominatim)
@@ -248,7 +250,7 @@ final class Maps
     public static function loaderAttributes(): array
     {
         $names = ['proxy' => 'data-maps-proxy', 'theme' => 'data-maps-theme', 'geocode' => 'data-maps-geocode', 'bases' => 'data-maps-bases',
-            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default'];
+            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v'];
         $attrs = [];
         foreach (self::jsConfig() as $key => $value) {
             if (isset($names[$key])) {
