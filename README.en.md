@@ -561,7 +561,7 @@ The browser only talks to your own server. Endpoints (ApiFunctions):
 
 | Endpoint | Purpose |
 |---|---|
-| `maps_proxy` | Styles, tiles, fonts, search, routes – only addresses on the allow list, cache in the add-on cache |
+| `maps_proxy` | Styles, tiles, fonts, search, routes – only addresses on the allow list, cache in the add-on data folder |
 | `maps_theme` | Theme as JSON (ETag; cached immutably with `?v=`) |
 | `maps_theme_action` | Save/delete/import themes (backend, permission `maps[]`, CSRF) |
 | `maps_regions` | Regions as GeoJSON |

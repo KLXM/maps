@@ -241,7 +241,7 @@ final class Proxy
     /** Clean one random cache subfolder: files older than the setting cache_max_age (days) and stale temp files */
     private static function cleanupRandomDir(): void
     {
-        $dir = Path::addonCache('maps', 'proxy/' . bin2hex(random_bytes(1)) . '/' . bin2hex(random_bytes(1)));
+        $dir = Path::addonData('maps', 'proxy/' . bin2hex(random_bytes(1)) . '/' . bin2hex(random_bytes(1)));
         if (!is_dir($dir)) {
             return;
         }
@@ -264,13 +264,13 @@ final class Proxy
     {
         $hash = md5($url);
 
-        return Path::addonCache('maps', 'proxy/' . substr($hash, 0, 2) . '/' . substr($hash, 2, 2) . '/' . $hash);
+        return Path::addonData('maps', 'proxy/' . substr($hash, 0, 2) . '/' . substr($hash, 2, 2) . '/' . $hash);
     }
 
     /** Folder of the proxy cache */
     public static function cacheDir(): string
     {
-        return Path::addonCache('maps', 'proxy');
+        return Path::addonData('maps', 'proxy');
     }
 
     /** Cached file of a URL (fresh or expired), null if none */
@@ -622,7 +622,7 @@ final class Proxy
 
     private static function pauseFile(string $host): string
     {
-        return Path::addonCache('maps', 'proxy/_paused/' . md5($host));
+        return Path::addonCache('maps', 'proxy-paused/' . md5($host));
     }
 
     private static function upstreamPaused(string $host): bool

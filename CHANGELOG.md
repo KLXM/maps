@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Kachel-Cache des Proxys liegt jetzt im Datenordner des AddOns statt im Cache-Ordner: „Cache löschen“ und Deploys leeren ihn nicht mehr, vorgefüllte Gebiete bleiben. Aufgeräumt wird über die Seite „Cache“, den Cronjob und `maps:cache:clean`.
 - Filter und Suche über die Orte: `marker-search` (Suchfeld über Titel, Adresse, Kategorie und Popup-Text),
   `marker-filter` (Schalter je Kategorie, gleicher Zustand wie die Legende) und `marker-near` („In meiner Nähe“:
   Standort aus dem Browser ohne Serveranfrage, Liste nach Entfernung sortiert mit Entfernungsangaben). Wirkt auf

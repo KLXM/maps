@@ -560,7 +560,7 @@ Der Browser spricht nur mit dem eigenen Server. Endpunkte (ApiFunctions):
 
 | Endpunkt | Zweck |
 |---|---|
-| `maps_proxy` | Stile, Kacheln, Schriften, Suche, Routen – nur Adressen der Positivliste, Cache im AddOn-Cache |
+| `maps_proxy` | Stile, Kacheln, Schriften, Suche, Routen – nur Adressen der Positivliste, Cache im Datenordner des AddOns |
 | `maps_theme` | Theme als JSON (ETag; mit `?v=` unveränderlich gecacht) |
 | `maps_theme_action` | Themes speichern/löschen/importieren (Backend, Recht `maps[]`, CSRF) |
 | `maps_regions` | Regionen als GeoJSON |
