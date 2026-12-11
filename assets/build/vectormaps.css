@@ -1861,7 +1861,12 @@ vectormap.vm-compact.vm-route-layout-side:fullscreen {
     border: 0;
 }
 
+/* MapLibre gives every button of a control group 29 × 29 px; this one has a text label */
 .vm-apps-ctrl .vm-apps-btn {
+    display: inline-flex;
+    width: auto;
+    height: auto;
+    padding: 6px 10px;
     box-shadow: var(--vm-widget-shadow);
     border: 0;
 }

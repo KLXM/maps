@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-beta.2 – 2026-12-11
+
+- Knopf „In Karten-App öffnen“ bzw. „Route planen“ auf der Karte: Die Beschriftung war auf 29 px Breite gequetscht (Vorgabe von MapLibre für Knöpfe in Steuergruppen). Er ist jetzt so breit wie sein Text.
+
 ## 1.0.0-beta.1 – 2026-12-11
 
 Erste Fassung für REDAXO 6, Nachfolger von vector_maps (REDAXO 5).
