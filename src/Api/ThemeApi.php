@@ -25,7 +25,16 @@ final class ThemeApi extends ApiFunction
         if (null === $theme) {
             JsonResponse::send(['error' => 'Theme not found'], 404);
         }
-        // no browser cache: changes of a theme apply at once
-        JsonResponse::send(['name' => $theme['name'] ?? '', 'base_style' => $theme['base_style'] ?? 'liberty', 'colors' => $theme['colors'] ?? []]);
+        // the URL carries the version of the theme (v=…, see Maps::jsConfig()): long browser cache, otherwise revalidate
+        $data = ['name' => $theme['name'] ?? '', 'base_style' => $theme['base_style'] ?? 'liberty', 'colors' => $theme['colors'] ?? []];
+        if (is_string($theme['dark'] ?? null) && '' !== $theme['dark']) {
+            $data['dark'] = $theme['dark'];
+        }
+        $etag = '"' . md5((string) json_encode($data)) . '"';
+        $headers = ['ETag' => $etag, 'Cache-Control' => isset($_GET['v']) ? 'public, max-age=31536000, immutable' : 'public, no-cache'];
+        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+            JsonResponse::notModified($headers);
+        }
+        JsonResponse::send($data, 200, $headers);
     }
 }

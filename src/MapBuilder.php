@@ -61,6 +61,31 @@ final class MapBuilder implements Stringable
     }
 
     /** Height: number → px, otherwise CSS ("60vh") */
+    /**
+     * Theme colours inline, without a saved theme (keys of the theme format: land, water, green, farmland, road_major,
+     * road_minor, road_casing, rail, building, outline, boundary, label, label_halo, road_label, route_line, accent);
+     * missing keys are derived (Theme::derive()). $dark applies when the page is in dark mode.
+     *
+     * @param array<string, string> $light
+     * @param array<string, string>|null $dark
+     */
+    public function themeColors(array $light, ?array $dark = null): self
+    {
+        return $this->set('theme-colors', [] === $light ? null : $light)->set('theme-colors-dark', null === $dark || [] === $dark ? null : $dark);
+    }
+
+    /** Accessible list of all markers next to/below the map, in sync with it */
+    public function markerList(bool $on = true): self
+    {
+        return $this->flag('marker-list', $on);
+    }
+
+    /** Accessible name of the map region */
+    public function label(string $label): self
+    {
+        return $this->set('aria-label', '' === $label ? null : $label);
+    }
+
     public function height(int|string $height): self
     {
         return $this->set('height', (string) $height);

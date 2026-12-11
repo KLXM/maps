@@ -20,4 +20,15 @@ final class JsonResponse
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
+
+    /** @param array<string, string> $headers */
+    public static function notModified(array $headers = []): never
+    {
+        Response::cleanOutputBuffers();
+        http_response_code(304);
+        foreach ($headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
+        exit;
+    }
 }
