@@ -327,8 +327,7 @@
    overridden per map or per page.
    ============================================================================= */
 vector-map,
-vectormap,
-.vm-marker-list {
+vectormap {
     --vm-surface: light-dark(#ffffff, #1f2228);
     --vm-surface-glass: light-dark(rgba(255, 255, 255, .96), rgba(31, 34, 40, .96));
     --vm-surface-2: light-dark(#f4f5f7, #2a2e36);
@@ -347,14 +346,12 @@ vectormap,
 }
 
 vector-map.vm-scheme-dark,
-vectormap.vm-scheme-dark,
-.vm-marker-list.vm-scheme-dark {
+vectormap.vm-scheme-dark {
     color-scheme: dark;
 }
 
 vector-map.vm-scheme-light,
-vectormap.vm-scheme-light,
-.vm-marker-list.vm-scheme-light {
+vectormap.vm-scheme-light {
     color-scheme: light;
 }
 
@@ -464,8 +461,7 @@ vectormap .maplibregl-canvas:focus-visible {
 }
 
 vector-map :is(button, a, input, select, [tabindex]):focus-visible,
-vectormap :is(button, a, input, select, [tabindex]):focus-visible,
-.vm-marker-list button:focus-visible {
+vectormap :is(button, a, input, select, [tabindex]):focus-visible {
     outline: 2px solid var(--vm-focus);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px var(--vm-focus-halo);
@@ -822,36 +818,14 @@ vectormap .maplibregl-popup-close-button:hover {
 
 .vm-spider-pin {
     position: relative;
-    width: 26px;
-    height: 36px;
+    width: auto;
+    height: auto;
 }
 
-.vm-spider-pin-shape {
+.vm-spider-pin .vm-symbol {
     display: block;
-    fill: var(--vm-pin-color, var(--vm-marker-accent, var(--vm-accent)));
-    stroke: var(--vm-marker-ring, var(--vm-surface));
-    stroke-width: 2px;
+    overflow: visible;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35));
-}
-
-.vm-spider-pin-count,
-.vm-spider-pin-dot {
-    position: absolute;
-    top: 13px;
-    left: 13px;
-    transform: translate(-50%, -50%);
-}
-
-.vm-spider-pin-count {
-    color: var(--vm-marker-on-accent, #fff);
-    font: 700 11px/1 system-ui, sans-serif;
-}
-
-.vm-spider-pin-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--vm-marker-ring, #fff);
 }
 
 .vm-spider-pin--custom {
@@ -859,17 +833,29 @@ vectormap .maplibregl-popup-close-button:hover {
     height: auto;
 }
 
+/* stacked marker that openMarker() / the list asked for */
+.vm-popup-stack li.vm-popup-current {
+    box-shadow: inset 3px 0 0 currentColor;
+    padding-left: 8px;
+}
+
 /* =============================================================================
-   Marker list (attribute marker-list)
+   Marker list (attribute marker-list) and legend below the map: outside the map, so they follow the page colours
+   (inherit) instead of the map scheme
    ============================================================================= */
+.vm-marker-list,
+.vm-legend {
+    color: inherit;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 .vm-marker-list {
     margin: 12px 0 0;
-    color: var(--vm-text);
-    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .vm-marker-list-heading {
     margin: 0 0 8px;
+    color: inherit;
     font-size: 1rem;
     font-weight: 600;
 }
@@ -880,13 +866,13 @@ vectormap .maplibregl-popup-close-button:hover {
     padding: 0;
     overflow-y: auto;
     list-style: none;
-    border: 1px solid var(--vm-border-soft);
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
     border-radius: 6px;
-    background: var(--vm-surface);
+    background: transparent;
 }
 
 .vm-marker-list-items li + li {
-    border-top: 1px solid var(--vm-border-soft);
+    border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .vm-marker-list-item {
@@ -905,17 +891,104 @@ vectormap .maplibregl-popup-close-button:hover {
 }
 
 .vm-marker-list-item:hover {
-    background: var(--vm-hover);
+    background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 .vm-marker-list-item[aria-current="true"] {
-    background: var(--vm-hover);
-    box-shadow: inset 4px 0 0 var(--vm-accent);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    box-shadow: inset 4px 0 0 currentColor;
 }
 
 .vm-marker-list-address {
-    color: var(--vm-muted);
     font-size: 13px;
+    opacity: .85;
+}
+
+.vm-marker-list button:focus-visible,
+.vm-legend input:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+/* legend (attribute legend) */
+.vm-legend {
+    min-width: 0;
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.vm-legend-title {
+    margin: 0 0 6px;
+    padding: 0;
+    font-weight: 600;
+}
+
+.vm-legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vm-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    cursor: default;
+}
+
+label.vm-legend-item {
+    cursor: pointer;
+}
+
+.vm-legend-check {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: currentColor;
+}
+
+.vm-legend-symbol {
+    display: inline-flex;
+}
+
+.vm-legend-symbol .vm-symbol {
+    display: block;
+    overflow: visible;
+}
+
+/* legend as overlay on the map: map scheme (vm-scheme-* class), panel look */
+.vm-legend.vm-legend--overlay {
+    position: absolute;
+    z-index: 2;
+    max-width: min(280px, calc(100% - 20px));
+    max-height: calc(100% - 20px);
+    margin: 0;
+    padding: 8px 10px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--vm-surface-glass);
+    color: var(--vm-text);
+    box-shadow: 0 4px 12px var(--vm-shadow-color);
+    font-size: 13px;
+}
+
+.vm-legend--overlay .vm-legend-items {
+    flex-direction: column;
+    gap: 2px;
+}
+
+.vm-legend--overlay.vm-legend--top-left { top: 10px; left: 10px; }
+.vm-legend--overlay.vm-legend--top-right { top: 10px; right: 10px; }
+.vm-legend--overlay.vm-legend--bottom-left { bottom: 10px; left: 10px; }
+.vm-legend--overlay.vm-legend--bottom-right { right: 10px; bottom: 30px; }
+
+.vm-legend--overlay input:focus-visible {
+    outline-color: var(--vm-focus);
 }
 
 /* =============================================================================
@@ -1553,26 +1626,6 @@ vector-map.vm-controls-style-bold {
     display: none;
 }
 
-.vm-icon-marker {
-    display: block;
-    cursor: pointer;
-    border: none;
-    background: transparent;
-}
-
-.vm-geojson-pin {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border: 2px solid var(--vm-marker-ring, #fff);
-    border-radius: 50%;
-    background: var(--vm-pin-color, var(--vm-accent));
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
-    font-size: 15px;
-}
-
 /* =============================================================================
    Fullscreen (VMFullscreenControl): the whole element incl. route panel and info box
    ============================================================================= */
@@ -1853,7 +1906,8 @@ vectormap.vm-compact.vm-route-layout-side:fullscreen {
     vector-map::before,
     vectormap::before,
     .vm-picker *,
-    .vm-marker-list * {
+    .vm-marker-list *,
+    .vm-legend * {
         animation: none !important;
         transition: none !important;
         scroll-behavior: auto !important;
@@ -1869,6 +1923,7 @@ vectormap.vm-compact.vm-route-layout-side:fullscreen {
     vector-map :is(button, input, .maplibregl-popup-content, .vm-route-panel, .vm-info-window),
     vectormap :is(button, input, .maplibregl-popup-content, .vm-route-panel, .vm-info-window),
     .vm-marker-list-item,
+    .vm-legend-check,
     .vm-picker-btn {
         border: 1px solid CanvasText;
         forced-color-adjust: auto;
@@ -1895,8 +1950,13 @@ vectormap.vm-compact.vm-route-layout-side:fullscreen {
         outline: 2px solid Highlight;
     }
 
-    .vm-spider-pin-shape {
+    .vm-spider-pin .vm-symbol > path,
+    .vm-legend-symbol .vm-symbol > path {
         fill: ButtonText;
         stroke: ButtonFace;
+    }
+
+    .vm-legend-check {
+        accent-color: auto;
     }
 }

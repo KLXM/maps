@@ -10,6 +10,7 @@
  *   data-maps-proxy      endpoint of the tile/style proxy (path or absolute URL)
  *   data-maps-theme      endpoint serving custom themes
  *   data-maps-geocode    endpoint for address search (optional, falls back to Nominatim through the proxy)
+ *   data-maps-profile    endpoint serving map profiles (for <vectormap profile="…"> created by script)
  *   data-maps-bases      JSON: custom theme name → base style
  *   data-maps-i18n       JSON: texts of the picker
  *   data-maps-lang       language of map labels and picker (de, en …)
@@ -50,12 +51,13 @@
     // REDAXO backend: configuration as JS property of the core (rex.maps)
     if (window.rex && window.rex.maps && typeof window.rex.maps === 'object') {
         Object.keys(window.rex.maps).forEach(function (k) { if (!(k in config)) config[k] = window.rex.maps[k]; });
-        ['proxy', 'theme', 'geocode'].forEach(function (k) { if (config[k]) config[k] = abs(config[k]); });
+        ['proxy', 'theme', 'geocode', 'profile'].forEach(function (k) { if (config[k]) config[k] = abs(config[k]); });
     }
     var d = script.dataset;
     if (d.mapsProxy) config.proxy = abs(d.mapsProxy);
     if (d.mapsTheme) config.theme = abs(d.mapsTheme);
     if (d.mapsGeocode) config.geocode = abs(d.mapsGeocode);
+    if (d.mapsProfile) config.profile = abs(d.mapsProfile);
     if (d.mapsLang) config.lang = d.mapsLang;
     if (d.mapsStyle) config.style = d.mapsStyle;
     if (d.mapsThemeDefault) config.theme_default = d.mapsThemeDefault;

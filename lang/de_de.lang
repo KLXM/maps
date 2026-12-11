@@ -569,3 +569,9 @@ maps_profiles_class = Klassenname
 maps_profiles_update_code = Code aktualisieren
 maps_profiles_code_title = Profile in Code
 maps_profiles_code_intro = Eine Klasse mit #[AsMapsProfile] im Projekt oder in einem AddOn – versioniert, im Backend nur lesbar. Jede Methode der Karte (Maps::map()) ist auch hier verfügbar, dazu picker() für die Ortsauswahl.
+
+maps_js_legend = Legende
+maps_js_legend_item = {label} ({count})
+maps_js_legend_status = {count} von {total} Orten sichtbar
+maps_js_category_other = Sonstige
+maps_js_popup_label = Details

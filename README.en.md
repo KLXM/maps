@@ -228,7 +228,8 @@ not as individual HTML elements).
 
 - The same server (`/media/…`, relative paths) is loaded directly, external servers via the proxy (allow list).
 - `geojson-map`: property per field (`"name"`, also `"address.city"`) or a template with `{name}`. Placeholders are
-  escaped; `{{name}}` inserts HTML unfiltered (popup only, trusted data only).
+  escaped; `{{name}}` inserts HTML unfiltered (popup only). **Caution:** `{{…}}` and
+  `geojson-popup` take HTML from the source unchecked – use them only with your own, trusted data, never with foreign sources.
 - `geojson-filter`: all keys must match; list = any one of them; `"!prop"` = not.
 - `geojson-refresh`: seconds (at least 5), pauses while the tab is hidden and while a popup is open.
 - Points become markers (clustering, legend, list); areas and lines remain map layers.

@@ -12,15 +12,62 @@
  *   theme-colors-dark='{…}'    inline theme for dark pages; without it a dark variant is derived from theme-colors
  *   dark-mode="auto|on|off"    follow the page (default), always dark, never dark
  *   aria-label="…"             accessible name of the map region (default: i18n map_label)
- *   markers='[{lat,lng,title,popup,color,icon,html,url,address,anchor,size}]'
+ *   markers='[{…}]'            markers (JSON array), fields of a marker:
+ *       lat, lng               position (required)
+ *       title                  plain text: accessible name, list entry, popup heading
+ *       popup                  HTML of the popup (otherwise title + address + url)
+ *       url, address, id       link, address line, own id
+ *       category               key of a rule in categories (colours/icon/shape come from there unless set here)
+ *       shape                  pin (default) | drop | circle | square | diamond | none (= the icon alone)
+ *       icon                   bundled icon name (list: VM_PIN_ICONS / assets/icons/pins/*.svg), an image URL
+ *                              (SVG/PNG; same origin directly, e.g. /media/x.svg or an addon asset, other hosts
+ *                              through the proxy; SVG currentColor is replaced by icon_color), or 1–2 characters
+ *                              (letter, emoji). Legacy: an icon URL without shape/category = the image alone
+ *       color, stroke, icon_color   fill, outline, icon colour (#hex or CSS colour name); empty = theme accent,
+ *                              ring (white/dark) and a readable colour on the fill – light/dark aware
+ *       size                   height in px (12–96, keeps the shape's proportions) or legacy [width, height]
+ *       anchor                 anchor of shape "none" and of html pins: bottom (default) | center | top | left | right
+ *       html                   custom pin from HTML (DOM element, not clustered while visible)
+ *   categories='{"shop":{"label":"Geschäfte","color":"#c0392b","icon":"shop","shape":"pin","stroke":"","icon_color":"",
+ *                "size":36},"*":{…default rule…}}'   rules per marker category; marker fields win over the rule
+ *   legend                     legend of the categories below the map: symbol, label, count and a checkbox each that
+ *                              shows/hides the category (markers, list); legend="static" = without checkboxes;
+ *                              entries: the rules in their order (only categories that occur), then markers
+ *                              without a rule (i18n category_other, symbol of the "*" rule)
+ *   legend-position="below"    below (default, follows the page colours) | top-left | top-right | bottom-left |
+ *                              bottom-right (overlay on the map, follows the map scheme)
  *   cluster                    cluster always; cluster="off" never; cluster="100" from 100 markers on
  *                              (default: from 50 markers on)
  *   marker-list                accessible list of all markers below the map, kept in sync (click → map + popup)
  *
+ *   geojson="URL or inline JSON"   GeoJSON source. Same-origin URLs (relative, /media/…) are fetched directly, other
+ *                              hosts through the proxy (PHP whitelist). Points (Point/MultiPoint) become markers
+ *                              (clustering, spiderfy, legend, marker list); polygons and lines are layers.
+ *     geojson-color, geojson-opacity   colour/opacity of polygons and lines (geojson-color also colours the points)
+ *     geojson-popup="prop"     property with the popup HTML (otherwise a table of all properties)
+ *     geojson-map='{"title":"name","popup":"<strong>{name}</strong><br>{street}","url":"website",
+ *                   "category":"type","color":"…","icon":"…","shape":"…","stroke":"…","icon_color":"…",
+ *                   "size":"…","address":"{street}, {city}","id":"osm_id"}'
+ *                              property mapping of points: each value is a property name (dotted paths allowed,
+ *                              "address.city") or a template with {prop} placeholders. Placeholders are escaped;
+ *                              {{prop}} inserts raw HTML (only in popup). popup applies to polygons/lines as well.
+ *     geojson-filter='{"type":["shop","cafe"],"open":true,"!hidden":true}'   features to keep: equals, array = one
+ *                              of, "!prop" = not; all keys must match (values compare as strings)
+ *     geojson-refresh="60"     reload every n seconds (min. 5), paused while the tab is hidden; open popups,
+ *                              fanned-out or focused markers delay the update until they close
+ *   geojson-sources='[{"url":"/media/shops.geojson","map":{…},"filter":{…},"refresh":60,"popup":"prop",
+ *                     "color":"#2b7095","opacity":0.3,"marker":{"category":"shop","color":"…","icon":"…",
+ *                     "shape":"…","stroke":"…","icon_color":"…","size":28}},{"data":{…inline GeoJSON…}}]'
+ *                              more sources (each like geojson; "marker" = defaults of its points, below the
+ *                              category rules and the mapped fields)
+ *
  * Element methods (available once the element is initialized):
  *   el.setMarkers(markers)              replace the markers (array as in the markers attribute)
  *   el.getMarkers()                     normalized markers [{index,lat,lng,title,popup,color,…}]
- *   el.openMarker(index)                show a marker (zoom in, open its popup); returns a Promise
+ *   el.openMarker(index)                show a marker (zoom in, fan out close neighbours, open its popup);
+ *                                       returns a Promise<boolean> (false: unknown or hidden by the legend)
+ *   el.rebuild()                        build the map again from the current attributes (also VectorMaps.rebuild(el))
+ *   el.reloadGeoJson()                  load the GeoJSON sources again
  *   el.setThemeColors(light, dark?)     set inline theme colours (objects or null)
  *   el.setDarkMode('auto'|'on'|'off')
  *   el.isDark()                         whether the map currently uses its dark appearance
@@ -35,6 +82,7 @@
  *
  * Global API (window.VectorMaps, resolved with VectorMaps.ready / event "vectormaps:ready"):
  *   openPicker(input, options) → Promise<{lat,lng}|null>, geocode(query, limit), parseLatLng(value), proxyUrl(url),
+ *   rebuild(el), pinIcons (names of the bundled icons), pinShapes,
  *   config (loader), deriveThemeColors(partial), darkThemeColors(light), isDarkPage(), maplibregl,
  *   plus the former globals (vmProxyUrl, vmApplyTheme, vmLoadAndApplyTheme, VM_BUILT_IN_THEMES …).
  * =====================================================================================================================
@@ -99,6 +147,11 @@ const VM_DEFAULT_I18N = {
     marker_list: 'Orte auf der Karte',
     marker_list_count: '{count} Orte',
     website: 'Website',
+    legend: 'Legende',
+    legend_item: '{label} ({count})',
+    legend_status: '{count} von {total} Orten sichtbar',
+    category_other: 'Sonstige',
+    popup_label: 'Details',
 
     // route planner
     route_plan: 'Route planen',
@@ -428,10 +481,17 @@ function vmNormalizeMarker(m, index) {
         color: /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(color) ? color : '',
         icon: str(m.icon),
         html: str(m.html),
-        url: str(m.url),
+        // links from data sources: no script/data URLs
+        url: /^[\s\u0000-\u001f]*(javascript|data|vbscript):/i.test(str(m.url)) ? '' : str(m.url),
         address: str(m.address),
         anchor: ['bottom', 'center', 'top', 'left', 'right'].includes(m.anchor) ? m.anchor : 'bottom',
-        size: Array.isArray(m.size) && m.size.length >= 2 ? [parseFloat(m.size[0]) || 32, parseFloat(m.size[1]) || 32] : null,
+        size: Array.isArray(m.size) && m.size.length >= 2 ? [parseFloat(m.size[0]) || 32, parseFloat(m.size[1]) || 32]
+            : (m.size !== undefined && m.size !== null && m.size !== '' && Number.isFinite(parseFloat(m.size)) ? parseFloat(m.size) : null),
+        shape: str(m.shape).toLowerCase(),
+        stroke: VM_COLOR_RE.test(str(m.stroke)) ? str(m.stroke) : '',
+        icon_color: VM_COLOR_RE.test(str(m.icon_color)) ? str(m.icon_color) : '',
+        category: str(m.category),
+        source: str(m.source),
     };
 }
 
@@ -551,6 +611,280 @@ function vmShouldCluster(count, attr, threshold = 50) {
     if (v === 'off' || v === 'false' || v === '0' || v === 'no') return false;
     if (/^\d+$/.test(v)) return count >= parseInt(v, 10);
     return true;
+}
+
+/* --- pin symbols: shapes and the bundled icon set (assets/icons/pins/*.svg hold the same paths) --- */
+
+/**
+ * Shapes of a pin: viewBox w×h, outline path, icon box [cx, cy, size], anchor. "none" = the icon alone.
+ */
+const VM_PIN_SHAPES = {
+    pin: { w: 26, h: 36, d: 'M13 35C10 27 2 22 2 13a11 11 0 0 1 22 0c0 9-8 14-11 22z', icon: [13, 13, 13], anchor: 'bottom' },
+    drop: { w: 28, h: 36, d: 'M14 35L4.8 22.6A11.5 11.5 0 1 1 23.2 22.6z', icon: [14, 14, 13], anchor: 'bottom' },
+    circle: { w: 28, h: 28, d: 'M14 1.5a12.5 12.5 0 1 1 0 25a12.5 12.5 0 1 1 0-25z', icon: [14, 14, 15], anchor: 'center' },
+    square: { w: 28, h: 28, d: 'M7 1.5h14a5.5 5.5 0 0 1 5.5 5.5v14a5.5 5.5 0 0 1-5.5 5.5H7A5.5 5.5 0 0 1 1.5 21V7A5.5 5.5 0 0 1 7 1.5z', icon: [14, 14, 15], anchor: 'center' },
+    diamond: { w: 32, h: 32, d: 'M16 1.5L30.5 16 16 30.5 1.5 16z', icon: [16, 16, 13], anchor: 'center' },
+    none: { w: 32, h: 32, d: '', icon: [16, 16, 32], anchor: 'bottom' },
+};
+
+/**
+ * Bundled icons (24×24, stroked with round caps and joins, stroke width 2) – own drawings, MIT like the addon.
+ * Name → list of path data.
+ */
+const VM_PIN_ICONS = {
+    shop: ['M5 8h14l-1.2 12H6.2L5 8z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+    food: ['M5 3v5a2 2 0 0 0 4 0V3', 'M7 3v18', 'M17 21V3c-2 1.5-3 4.5-3 8h3'],
+    cafe: ['M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z', 'M16 10h1.5a2.5 2.5 0 0 1 0 5H16', 'M8 3.5v2.5', 'M12 3.5v2.5'],
+    hotel: ['M3 19V6', 'M3 15h18v4', 'M21 15v-3a3 3 0 0 0-3-3h-6v6', 'M5.5 11.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0'],
+    parking: ['M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z', 'M10 17V7h3.5a3 3 0 0 1 0 6H10'],
+    train: ['M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z', 'M4 10h16', 'M8 21l2-4', 'M16 21l-2-4', 'M8 13.5h.01', 'M16 13.5h.01'],
+    bus: ['M6 3h12a2 2 0 0 1 2 2v12H4V5a2 2 0 0 1 2-2z', 'M4 11h16', 'M7 17v3', 'M17 17v3', 'M8 14h.01', 'M16 14h.01'],
+    bike: ['M2.5 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0', 'M14.5 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0', 'M6 16l3.5-7h6L18 16', 'M9.5 9L12 16h2.5', 'M8 6h3'],
+    charging: ['M13 2L6 13h5l-1 9 7-11h-5l1-9z'],
+    fuel: ['M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16', 'M3 21h12', 'M4 10h10', 'M14 8l4 3v6.5a1.5 1.5 0 0 0 3 0V9l-3-3'],
+    info: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M12 11v6', 'M12 7.5h.01'],
+    star: ['M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3z'],
+    heart: ['M12 20s-7.5-4.6-8.7-9.2A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.7 3.8C19.5 15.4 12 20 12 20z'],
+    home: ['M3 11l9-7 9 7', 'M5 9.5V20h14V9.5', 'M10 20v-6h4v6'],
+    office: ['M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16', 'M16 9h3a1 1 0 0 1 1 1v11', 'M3 21h18', 'M8 7h4', 'M8 11h4', 'M8 15h4'],
+    school: ['M2 9l10-5 10 5-10 5L2 9z', 'M6 11v5c2.5 2 9.5 2 12 0v-5', 'M22 9v6'],
+    hospital: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M12 7v10', 'M7 12h10'],
+    pharmacy: ['M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z'],
+    toilet: ['M2.5 8l2 9 2-6 2 6 2-9', 'M20.5 9.2a4 4 0 1 0 0 6.6'],
+    playground: ['M4 21L8 3h8l4 18', 'M10 3v10', 'M14 3v10', 'M9 13h6'],
+    museum: ['M3 9l9-5 9 5', 'M4 9h16', 'M6 9v9', 'M10 9v9', 'M14 9v9', 'M18 9v9', 'M3 21h18', 'M4 18h16'],
+    church: ['M12 2v5', 'M10 4h4', 'M7 21V11l5-4 5 4v10', 'M4 21h16', 'M10 21v-4a2 2 0 0 1 4 0v4'],
+    sport: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M3.5 9h17', 'M3.5 15h17', 'M12 3c-3 3-3 15 0 18', 'M12 3c3 3 3 15 0 18'],
+    camera: ['M4 7h4l2-3h4l2 3h4v12H4V7z', 'M12 10a3 3 0 1 0 0 6a3 3 0 1 0 0-6z'],
+    flag: ['M5 21V4', 'M5 4h12l-2.5 4 2.5 4H5'],
+};
+
+/** Name of a bundled icon, a URL (path or http), a short text/emoji, or '' */
+function vmIconKind(icon) {
+    const v = String(icon || '').trim();
+    if (!v) return '';
+    if (VM_PIN_ICONS[v]) return 'name';
+    if (/^(https?:)?\/\//i.test(v) || v.startsWith('/') || v.startsWith('./') || /\.(svg|png|jpe?g|webp|gif)(\?.*)?$/i.test(v)) return 'url';
+    if ([...v].length <= 2) return 'text';
+    return '';
+}
+
+const VM_COLOR_RE = /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i;
+
+/**
+ * Symbol of a marker: own fields win over the category, defaults stay '' (theme accent / ring / readable icon colour
+ * are filled in at drawing time, so light/dark switches only change the image id).
+ * Legacy: icon URL without shape → the image alone (shape "none") at size [w, h] (default 32×32).
+ * @returns {{shape, fill, stroke, icon, iconColor, size, anchor, w, h}}
+ */
+function vmSymbolSpec(m, cat = null) {
+    const c = cat || {};
+    const pick = (k, alt) => (m[k] !== undefined && m[k] !== null && m[k] !== '' ? m[k] : (alt !== undefined && c[alt] !== undefined && c[alt] !== null && c[alt] !== '' ? c[alt] : (c[k] ?? '')));
+    const color = (v) => (VM_COLOR_RE.test(String(v || '').trim()) ? String(v).trim() : '');
+    const icon = String(pick('icon') || '').trim();
+    const kind = vmIconKind(icon);
+    let shape = String(pick('shape') || '').trim().toLowerCase();
+    const legacyImage = !shape && kind === 'url' && !m.category && !c.shape;
+    if (legacyImage) shape = 'none';
+    if (!VM_PIN_SHAPES[shape]) shape = 'pin';
+    const geo = VM_PIN_SHAPES[shape];
+    let w = geo.w;
+    let h = geo.h;
+    const size = m.size ?? c.size;
+    if (Array.isArray(size) && size.length >= 2) {
+        w = Math.max(8, Math.min(128, parseFloat(size[0]) || w));
+        h = Math.max(8, Math.min(128, parseFloat(size[1]) || h));
+    } else if (size !== undefined && size !== null && size !== '' && Number.isFinite(parseFloat(size))) {
+        const hh = Math.max(12, Math.min(96, parseFloat(size)));
+        w = Math.round((geo.w * hh) / geo.h * 100) / 100;
+        h = hh;
+    }
+    const anchor = shape === 'none'
+        ? (['bottom', 'center', 'top', 'left', 'right'].includes(m.anchor) ? m.anchor : 'bottom')
+        : geo.anchor;
+    return {
+        shape,
+        fill: color(pick('color')),
+        stroke: color(pick('stroke')),
+        icon: kind ? icon : '',
+        iconColor: color(pick('icon_color')),
+        w,
+        h,
+        anchor,
+    };
+}
+
+/** Effective colours of a symbol for a palette {accent, ring} */
+function vmSymbolColors(spec, pal) {
+    const fill = spec.fill || pal.accent;
+    const stroke = spec.stroke || pal.ring;
+    // the icon alone (shape none) takes the fill colour, inside a shape a colour readable on the fill
+    const iconColor = spec.iconColor || (spec.shape === 'none' ? fill : (vmParseHex(fill) ? vmReadableOn(fill) : '#ffffff'));
+    return { fill, stroke, iconColor };
+}
+
+/**
+ * Inline SVG of a symbol (spider pins, legend, marker list). count > 1 shows the number instead of the icon.
+ * Colours are validated, URLs escaped.
+ */
+function vmSymbolSvg(spec, pal, count = 1, resolveUrl = null) {
+    const geo = VM_PIN_SHAPES[spec.shape] || VM_PIN_SHAPES.pin;
+    const { fill, stroke, iconColor } = vmSymbolColors(spec, pal);
+    const esc = vmEscapeHtml;
+    let inner = '';
+    if (geo.d) inner += '<path d="' + geo.d + '" fill="' + esc(fill) + '" stroke="' + esc(stroke) + '" stroke-width="2"/>';
+    const [cx, cy, box] = geo.icon;
+    if (count > 1) {
+        inner += '<text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle" font-size="' + (String(count).length > 2 ? 9 : 11)
+            + '" font-weight="700" font-family="system-ui, sans-serif" fill="' + esc(iconColor) + '">' + count + '</text>';
+    } else {
+        const kind = vmIconKind(spec.icon);
+        if (kind === 'name') {
+            const s = box / 24;
+            inner += '<g transform="translate(' + (cx - box / 2) + ' ' + (cy - box / 2) + ') scale(' + s + ')" fill="none" stroke="'
+                + esc(iconColor) + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+                + VM_PIN_ICONS[spec.icon].map((d) => '<path d="' + d + '"/>').join('') + '</g>';
+        } else if (kind === 'url') {
+            inner += '<image href="' + esc(resolveUrl ? resolveUrl(spec.icon) : spec.icon) + '" x="' + (cx - box / 2) + '" y="' + (cy - box / 2) + '" width="' + box + '" height="' + box + '"/>';
+        } else if (kind === 'text') {
+            inner += '<text x="' + cx + '" y="' + (cy + box * 0.33) + '" text-anchor="middle" font-size="' + Math.round(box * 0.9)
+                + '" font-family="system-ui, sans-serif" fill="' + esc(iconColor) + '">' + esc(spec.icon) + '</text>';
+        } else if (geo.d && (spec.shape === 'pin' || spec.shape === 'drop')) {
+            inner += '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="' + esc(stroke) + '"/>';
+        }
+    }
+    return '<svg class="vm-symbol" viewBox="0 0 ' + geo.w + ' ' + geo.h + '" width="' + spec.w + '" height="' + spec.h
+        + '" aria-hidden="true" focusable="false">' + inner + '</svg>';
+}
+
+/* --- GeoJSON mapping, templates, filters, categories --- */
+
+/** Value of a property path ("name", "address.street") */
+function vmPropPath(props, path) {
+    let v = props;
+    for (const part of String(path).split('.')) {
+        if (v === null || v === undefined || typeof v !== 'object') return undefined;
+        v = v[part];
+    }
+    return v;
+}
+
+/**
+ * Template with placeholders: {prop} is escaped (HTML), {{prop}} inserts raw HTML (only with html = true; in plain
+ * text both are the same). Missing values become ''. Without braces the template is a property name.
+ */
+function vmRenderTemplate(tpl, props, html = true) {
+    const t = String(tpl ?? '');
+    if (!t.includes('{')) {
+        const v = vmPropPath(props || {}, t);
+        if (v === undefined || v === null || typeof v === 'object') return '';
+        return html ? vmEscapeHtml(String(v)) : String(v);
+    }
+    return t.replace(/\{\{\s*([\w:.\-]+)\s*\}\}|\{\s*([\w:.\-]+)\s*\}/g, (m, raw, esc) => {
+        const v = vmPropPath(props || {}, raw || esc);
+        if (v === undefined || v === null || typeof v === 'object') return '';
+        return raw && html ? String(v) : (html ? vmEscapeHtml(String(v)) : String(v));
+    });
+}
+
+/**
+ * Filter of features/markers: {"prop": value} equals, {"prop": [a, b]} one of, "!prop" negates, all keys must match.
+ * Values compare as strings (1 == "1"), true/false as booleans.
+ */
+function vmFeatureMatches(props, filter) {
+    if (!filter || typeof filter !== 'object') return true;
+    const p = props || {};
+    const same = (a, b) => (typeof b === 'boolean' ? (a === b || String(a) === String(b)) : String(a ?? '') === String(b ?? ''));
+    return Object.entries(filter).every(([key, want]) => {
+        const neg = key.startsWith('!');
+        const v = vmPropPath(p, neg ? key.slice(1) : key);
+        const hit = Array.isArray(want) ? want.some((w) => same(v, w)) : same(v, want);
+        return neg ? !hit : hit;
+    });
+}
+
+/** Category rule of a marker: exact key, else "*" (default rule), else null */
+function vmResolveCategory(category, categories) {
+    if (!categories || typeof categories !== 'object') return null;
+    const key = category === undefined || category === null ? '' : String(category);
+    if (key !== '' && categories[key] && typeof categories[key] === 'object') return categories[key];
+    return categories['*'] && typeof categories['*'] === 'object' ? categories['*'] : null;
+}
+
+/** Fallback popup of a feature: the property geojson-popup names (HTML of the editor) or all properties as table */
+function vmGeoJsonPopupHtml(props, popupProp, skipMarkerProps) {
+    if (popupProp && props[popupProp] !== undefined) return String(props[popupProp]);
+    const rows = Object.entries(props || {})
+        .filter(([k, v]) => v !== null && v !== '' && typeof v !== 'object' && !(skipMarkerProps && (k.startsWith('marker-') || k.startsWith('vm_'))))
+        .map(([k, v]) => '<tr><th scope="row">' + vmEscapeHtml(k) + '</th><td>' + vmEscapeHtml(String(v)) + '</td></tr>');
+    return rows.length ? '<table class="vm-popup-table">' + rows.join('') + '</table>' : '';
+}
+
+/**
+ * Point features of a GeoJSON object → raw markers for the marker pipeline (vmNormalizeMarker).
+ * mapping (geojson-map): {title, popup, url, address, category, color, icon, shape, stroke, icon_color, size, id} –
+ * each a property name or a template; popup is HTML (placeholders escaped, {{raw}} opt-in), the others plain text.
+ * Without mapping (legacy): title = title|name, popup = popupProp or a property table, color = marker-color,
+ * icon = marker-symbol (simplestyle). Region labels (vm_label) are skipped. filter: see vmFeatureMatches.
+ */
+function vmGeoJsonToMarkers(data, { mapping = null, popupProp = '', filter = null, source = '' } = {}) {
+    const out = [];
+    let features = [];
+    if (data && data.type === 'FeatureCollection' && Array.isArray(data.features)) features = data.features;
+    else if (data && data.type === 'Feature') features = [data];
+    else if (Array.isArray(data)) features = data;
+    const map = mapping && typeof mapping === 'object' ? mapping : null;
+    const txt = (key, props) => (map && map[key] !== undefined ? vmRenderTemplate(map[key], props, false).trim() : '');
+    features.forEach((f, fi) => {
+        const g = f && f.geometry;
+        if (!g || (g.type !== 'Point' && g.type !== 'MultiPoint')) return;
+        const props = (f.properties && typeof f.properties === 'object') ? f.properties : {};
+        if (props.vm_label === true || props.vm_label === 1 || props.vm_label === '1') return;
+        if (!vmFeatureMatches(props, filter)) return;
+        const coords = g.type === 'Point' ? [g.coordinates] : g.coordinates;
+        const base = map ? {
+            title: txt('title', props),
+            popup: map.popup !== undefined ? vmRenderTemplate(map.popup, props, true) : '',
+            url: txt('url', props),
+            address: txt('address', props),
+            category: txt('category', props),
+            color: txt('color', props),
+            icon: txt('icon', props),
+            shape: txt('shape', props),
+            stroke: txt('stroke', props),
+            icon_color: txt('icon_color', props),
+            size: txt('size', props),
+            id: txt('id', props),
+        } : {
+            title: String(props.title ?? props.name ?? ''),
+            popup: vmGeoJsonPopupHtml(props, popupProp, true),
+            color: props['marker-color'] || '',
+            icon: props['marker-symbol'] || '',
+            category: props.category !== undefined ? String(props.category) : '',
+        };
+        (coords || []).forEach((c, ci) => {
+            if (!Array.isArray(c) || c.length < 2) return;
+            const m = Object.assign({}, base, { lng: c[0], lat: c[1], source });
+            if (!m.id) m.id = (source ? source + ':' : '') + (f.id ?? fi) + (coords.length > 1 ? '.' + ci : '');
+            Object.keys(m).forEach((k) => { if (m[k] === '') delete m[k]; });
+            out.push(m);
+        });
+    });
+    return out;
+}
+
+/** Same-origin URL (relative, /media/…, own host) → direct; other origins → through the proxy (proxyUrl fn) */
+function vmResolveDataUrl(url, origin, proxyUrl) {
+    const u = String(url || '').trim();
+    if (!u) return '';
+    if (!/^(https?:)?\/\//i.test(u)) return u;
+    try {
+        const parsed = new URL(u, origin);
+        if (parsed.origin === origin) return parsed.href;
+        return proxyUrl ? proxyUrl(parsed.href) : parsed.href;
+    } catch (_) {
+        return '';
+    }
 }
 
 /* #endregion pure helpers -------------------------------------------------------------------------------------------- */
@@ -1090,13 +1424,9 @@ function vmOpenPicker(input, options = {}) {
      no-attribution             hide the attribution
      interactive="false"        static map
      fullscreen                 fullscreen button
-     markers='[{lat,lng,title,popup,color,icon,html,url,address,anchor,size}]'
-       – title   plain text: accessible name, list entry, popup heading
-       – popup   HTML of the popup (otherwise title + address + url)
-       – color   pin colour (#hex)
-       – icon    image URL → custom pin <img>;  html → custom pin from HTML
-       – anchor  anchor of a custom pin: bottom (default) | center | top | left | right
-       – size    [width, height] px of an icon pin
+     markers='[…]'              markers, fields see the API block at the top (symbols, categories)
+     categories='{…}'           category rules (colour/icon/shape per category), see the API block
+     legend / legend="static"   legend of the categories (toggles / without toggles), legend-position
      cluster | cluster="off" | cluster="100"   clustering (default: from 50 markers on)
      marker-list                list of all markers below the map
      fit-bounds="false"         keep center/zoom instead of fitting markers/GeoJSON
@@ -1108,7 +1438,8 @@ function vmOpenPicker(input, options = {}) {
      route-no-steps             no turn-by-turn list
      map-apps                   "open in a map app" (google,apple,osm,waze), map-apps-target, -label, -position
      nearby="amenity=charging_station"  Overpass search around the centre, nearby-radius, nearby-label, nearby-locate
-     geojson="URL or JSON"      GeoJSON overlay, geojson-color, geojson-opacity, geojson-popup
+     geojson="URL or JSON"      GeoJSON overlay, geojson-color, geojson-opacity, geojson-popup, geojson-map,
+                                geojson-filter, geojson-refresh; more sources: geojson-sources (API block at the top)
      fly-to="lat,lng,zoom"      fly there after loading (fly-delay in ms; jumps with prefers-reduced-motion)
      popup-focus-mode="restore|canvas|none"   where the focus goes when a popup closes
    ============================================================================= */
@@ -1867,6 +2198,8 @@ async function vmLoadAndApplyTheme(map, themeName, options = {}) {
  * no lost click handlers. Language and 3D buildings are restored by the style.load/styledata handlers.
  */
 function vmSetStyleKeepingOwn(map, style) {
+    // fanned-out markers (leader lines, hidden originals) must not be carried into the new style
+    if (map._vmEl) vmCollapseSpider(map._vmEl, false);
     if (typeof style === 'string') {
         map._vmBaseStyle = style.startsWith('http') ? style : vmResolveBaseStyle(style);
         map._vmNoLanguage = map._vmBaseStyle.startsWith('basemap-de');
@@ -2135,8 +2468,45 @@ function vmSetLanguage(map, lang) {
  */
 let vmDefaultLabelCount = 0;
 
+/* ---------- Map profiles (profile="…" on maps created by script; server-rendered maps arrive expanded) ---------- */
+
+const VM_PROFILES = new Map();
+
+/** Attributes of a profile from the endpoint maps_profile (one request per name and page) */
+function vmLoadProfile(name) {
+    const endpoint = vmConfig().profile;
+    if (!endpoint) return Promise.resolve(null);
+    if (!VM_PROFILES.has(name)) {
+        const url = new URL(endpoint, location.href);
+        url.searchParams.set('name', name);
+        VM_PROFILES.set(name, fetch(url.href, { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null));
+    }
+    return VM_PROFILES.get(name);
+}
+
+/** Adds the attributes of the profile the element does not set itself (the element's attributes win) */
+async function vmApplyProfile(el) {
+    const name = el.getAttribute('profile');
+    el.removeAttribute('profile');
+    const data = name ? await vmLoadProfile(name) : null;
+    if (!data || !data.attributes) return;
+    Object.entries(data.attributes).forEach(([key, value]) => {
+        if (el.hasAttribute(key) || value === false || value === null) return;
+        el.setAttribute(key, value === true ? '' : (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+    });
+    el.setAttribute('data-maps-profile', data.name || name);
+}
+
 function initVectorMap(el) {
     if (el._vmInitialized) return;
+    if (el.hasAttribute('profile')) {
+        if (el._vmProfilePending) return;
+        el._vmProfilePending = true;
+        vmApplyProfile(el).finally(() => { el._vmProfilePending = false; initVectorMap(el); });
+        return;
+    }
     el._vmInitialized = true;
     el.classList.add('vm-initialized');
     // labelled region; the default name comes from the lang files (aria-label overrides it)
@@ -2475,6 +2845,8 @@ function vmAttachElementApi(el) {
         if (dark) el.setAttribute('theme-colors-dark', JSON.stringify(dark)); else el.removeAttribute('theme-colors-dark');
     };
     el.setDarkMode = (mode) => el.setAttribute('dark-mode', String(mode || 'auto'));
+    el.rebuild = () => vmRebuild(el);
+    el.reloadGeoJson = () => { vmReloadGeoJson(el); };
     el.isDark = () => !!el._vmDark;
     if (!Object.getOwnPropertyDescriptor(el, 'map')) {
         Object.defineProperty(el, 'map', { configurable: true, get: () => el._vmMap || null });
@@ -2490,10 +2862,11 @@ function vmObserveDynamicAttributes(el) {
         'route-panel-position', 'route-panel-offset', 'route-panel-style',
         'info-html', 'info-position', 'info-offset', 'info-class', 'info-visible', 'info-closable',
         'dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style',
-        'markers', 'cluster', 'marker-list',
+        'markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position',
+        'geojson', 'geojson-sources', 'geojson-map', 'geojson-filter', 'geojson-refresh', 'geojson-popup', 'geojson-color', 'geojson-opacity',
     ]);
     const appearanceAttrs = new Set(['dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style']);
-    const markerAttrs = new Set(['markers', 'cluster', 'marker-list']);
+    const markerAttrs = new Set(['markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position']);
 
     const observer = new MutationObserver((mutations) => {
         mutations.forEach((m) => {
@@ -2504,7 +2877,12 @@ function vmObserveDynamicAttributes(el) {
                 return;
             }
             if (markerAttrs.has(m.attributeName)) {
+                if (m.attributeName.startsWith('legend') && el._vmLegend) { el._vmLegend.remove(); el._vmLegend = null; }
                 if (el._vmMap) vmQueueMarkerRefresh(el);
+                return;
+            }
+            if (m.attributeName.startsWith('geojson')) {
+                vmReloadGeoJson(el);
                 return;
             }
             if (m.attributeName.includes('info-')) {
@@ -2579,14 +2957,20 @@ function vmDrainBuildQueue() {
  * MapLibre 6: Bilder liefert setMissingStyleImageResolver (styleimagemissing meldet nur noch).
  */
 function vmIgnoreMissingImages(map) {
-    const blank = (id) => {
-        if (map.hasImage(id)) return;
-        // own pin and cluster images are drawn on demand (vmDrawMarkerImage), everything else becomes a blank pixel
-        if ((id.startsWith('vm-pin|') || id.startsWith('vm-cl|')) && vmDrawMarkerImage(map, id)) return;
-        map.addImage(id, { width: 1, height: 1, data: new Uint8ClampedArray(4) });
+    const pixel = (id) => {
+        try { if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8ClampedArray(4) }); } catch (_) { /* map removed */ }
     };
-    if (typeof map.setMissingStyleImageResolver === 'function') map.setMissingStyleImageResolver(blank);
-    else map.on('styleimagemissing', (e) => blank(e.id));
+    const resolve = (id) => {
+        if (map.hasImage(id)) return undefined;
+        // own marker symbols and clusters are drawn on demand, everything else becomes a blank pixel;
+        // MapLibre awaits a returned Promise (URL icons load first)
+        if (id.startsWith('vm-sym|')) return Promise.resolve(vmDrawSymbolImage(map, id)).then((ok) => { if (!ok) pixel(id); });
+        if (id.startsWith('vm-cl|') && vmDrawClusterImage(map, id)) return undefined;
+        pixel(id);
+        return undefined;
+    };
+    if (typeof map.setMissingStyleImageResolver === 'function') map.setMissingStyleImageResolver(resolve);
+    else map.on('styleimagemissing', (e) => resolve(e.id));
 }
 
 /** Statt einer leeren Fläche: Hinweis, warum die Karte fehlt (MapLibre 6 braucht WebGL2) */
@@ -2885,33 +3269,27 @@ function vmAdd3dBuildings(map) {
     });
 }
 
-/**
- * Erstellt ein DOM-Element für einen benutzerdefinierten Marker (icon / html).
- * @param {{icon?: string, html?: string, size?: number[], anchor?: string}} m
- * @returns {HTMLElement|null}
- */
+/** DOM element of a custom HTML pin (marker field html); symbols and URL icons are drawn as map images */
 function vmCreateMarkerEl(m) {
-    if (m.html) {
-        const div = document.createElement('div');
-        div.className = 'vm-custom-marker';
-        div.innerHTML = m.html;
-        return div;
+    if (!m.html) return null;
+    const div = document.createElement('div');
+    div.className = 'vm-custom-marker';
+    div.innerHTML = m.html;
+    return div;
+}
+
+/** Accessible name of a popup dialog: its first heading (aria-labelledby), else the given fallback text */
+function vmNamePopupDialog(popupEl, fallback) {
+    const content = popupEl.querySelector('.maplibregl-popup-content') || popupEl;
+    const heading = content.querySelector('h1, h2, h3, h4, h5, h6, .vm-popup-title, strong');
+    if (heading && heading.textContent.trim()) {
+        if (!heading.id) heading.id = 'vm-ph-' + Math.random().toString(36).slice(2, 8);
+        popupEl.setAttribute('aria-labelledby', heading.id);
+        popupEl.removeAttribute('aria-label');
+        return;
     }
-    if (m.icon) {
-        const img = document.createElement('img');
-        img.src = m.icon;
-        img.className = 'vm-icon-marker';
-        img.alt = '';
-        if (m.size && m.size.length >= 2) {
-            img.style.width  = m.size[0] + 'px';
-            img.style.height = m.size[1] + 'px';
-        } else {
-            img.style.width  = '32px';
-            img.style.height = '32px';
-        }
-        return img;
-    }
-    return null;
+    const text = vmPlainText(fallback || '') || vmT('popup_label');
+    popupEl.setAttribute('aria-label', text.length > 120 ? text.slice(0, 117) + '…' : text);
 }
 
 /**
@@ -2979,6 +3357,7 @@ function vmBindPopupA11y(marker, popup, el = null) {
 
         popupEl.setAttribute('role', 'dialog');
         popupEl.setAttribute('aria-modal', 'false');
+        vmNamePopupDialog(popupEl, triggerEl.getAttribute('aria-label') || triggerEl.getAttribute('title') || vmT('marker'));
         if (el) el._vmLastPopup = popup;
 
         const closeBtn = popupEl.querySelector('.maplibregl-popup-close-button');
@@ -3020,6 +3399,7 @@ function vmBindFeaturePopupA11y(map, popup, el = null) {
 
         popupEl.setAttribute('role', 'dialog');
         popupEl.setAttribute('aria-modal', 'false');
+        vmNamePopupDialog(popupEl, '');
         if (el) el._vmLastPopup = popup;
 
         const closeBtn = popupEl.querySelector('.maplibregl-popup-close-button');
@@ -3043,9 +3423,14 @@ function vmBindFeaturePopupA11y(map, popup, el = null) {
 
 /* ---------- Markers ----------------------------------------------------------------------------------------------
  * All markers live in one GeoJSON source ("vm-markers", clustered from VM_CLUSTER_THRESHOLD markers on) and are drawn
- * by symbol layers with generated pin/cluster images – fast for thousands of points. DOM elements exist only for
+ * by symbol layers with generated images – fast for thousands of points. Marker symbols (shape, colours, icon, size)
+ * become images "vm-sym|shape|fill|stroke|icon|iconColor|w|h|count", drawn on demand by the missing image resolver
+ * (bundled icons as paths, URL icons recoloured: currentColor → icon colour). Empty fill/stroke take the theme accent
+ * and ring, so a light/dark switch only changes the image ids. Markers come from the attribute markers and from the
+ * points of GeoJSON sources (geojson, geojson-sources); categories (attribute categories) style them and the legend
+ * toggles them. DOM elements exist only for
  *   – focus proxies: invisible buttons over the visible pins/clusters (keyboard, screen readers), capped,
- *   – custom pins (icon / html), only while visible and not clustered,
+ *   – custom pins (html), only while visible and not clustered,
  *   – spiderfied markers (inseparable markers fanned out with leader lines).
  * Markers at the same address (< 1 m) become one stacked pin with a combined popup.
  * ---------------------------------------------------------------------------------------------------------------- */
@@ -3054,8 +3439,7 @@ const VM_CLUSTER_THRESHOLD = 50;
 const VM_PROXY_LIMIT = 150;
 const VM_STACK_METERS = 1;
 const VM_SPIDER_METERS = 5;
-const VM_PIN_W = 26;
-const VM_PIN_H = 36;
+const VM_PIN_LAYER_FILTER = ['all', ['!', ['has', 'point_count']], ['==', ['get', 'custom'], 0]];
 
 /** Colours of pins and clusters from the current theme (dark-aware) */
 function vmMarkerPalette(el) {
@@ -3067,110 +3451,216 @@ function vmMarkerPalette(el) {
     return { accent, onAccent: vmReadableOn(accent), ring };
 }
 
-/** Draw pin and cluster images on demand (MapLibre asks through the missing image resolver) */
-function vmDrawMarkerImage(map, id) {
-    const parts = id.split('|');
+/** Same-origin URLs directly, everything else through the proxy (the PHP whitelist applies) */
+function vmDataUrl(url) {
+    return vmResolveDataUrl(url, location.origin, vmProxyUrl);
+}
+
+const VM_SYM_ICON_CACHE = new Map();
+
+/** A URL icon as decoded image; SVG is fetched and recoloured (currentColor → colour), then loaded as blob: URL */
+function vmLoadSymbolIcon(url, color) {
+    const key = url + '|' + color;
+    if (VM_SYM_ICON_CACHE.has(key)) return VM_SYM_ICON_CACHE.get(key);
+    const promise = (async () => {
+        const src = vmDataUrl(url);
+        if (!src) return null;
+        let objectUrl = '';
+        if (/\.svg(\?|#|$)/i.test(url)) {
+            try {
+                const res = await fetch(src);
+                if (res.ok) {
+                    let svg = await res.text();
+                    if (color) svg = svg.replace(/currentColor/g, color);
+                    objectUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+                }
+            } catch (_) { /* plain image below */ }
+        }
+        const img = new Image();
+        img.src = objectUrl || src;
+        try {
+            await img.decode();
+        } catch (_) {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            console.warn('[maps] marker icon could not be loaded:', url);
+            return null;
+        }
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return img;
+    })();
+    VM_SYM_ICON_CACHE.set(key, promise);
+    return promise;
+}
+
+/** Draw a symbol image on demand (MapLibre asks through the missing image resolver); URL icons → Promise */
+function vmDrawSymbolImage(map, id) {
+    // vm-sym|shape|fill|stroke|icon|iconColor|w|h|count
+    const [, shapeRaw, fill, stroke, iconEnc, iconColorRaw, wRaw, hRaw, count] = id.split('|');
+    let icon = '';
+    try { icon = decodeURIComponent(iconEnc || ''); } catch (_) { icon = ''; }
+    const shape = VM_PIN_SHAPES[shapeRaw] && !(shapeRaw === 'none' && (count || !icon)) ? shapeRaw : 'pin';
+    const geo = VM_PIN_SHAPES[shape];
+    const w = parseFloat(wRaw) || geo.w;
+    const h = parseFloat(hRaw) || geo.h;
+    const iconColor = iconColorRaw || (shape === 'none' ? fill : (vmParseHex(fill) ? vmReadableOn(fill) : '#ffffff'));
+    const kind = count ? '' : vmIconKind(icon);
+    const draw = (img) => {
+        try { if (map.hasImage(id)) return true; } catch (_) { return false; } // map removed meanwhile
+        const ratio = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(w * ratio);
+        canvas.height = Math.ceil(h * ratio);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        ctx.scale((ratio * w) / geo.w, (ratio * h) / geo.h);
+        if (shape === 'none') {
+            if (img) ctx.drawImage(img, 0, 0, geo.w, geo.h);
+        } else {
+            const outline = new Path2D(geo.d);
+            ctx.fillStyle = fill;
+            ctx.fill(outline);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = stroke;
+            ctx.stroke(outline);
+            const [cx, cy, box] = geo.icon;
+            ctx.fillStyle = iconColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            if (count) {
+                ctx.font = 'bold ' + (count.length > 2 ? 9 : 11) + 'px system-ui, sans-serif';
+                ctx.fillText(count, cx, cy + 0.5);
+            } else if (kind === 'name') {
+                ctx.save();
+                ctx.translate(cx - box / 2, cy - box / 2);
+                ctx.scale(box / 24, box / 24);
+                ctx.strokeStyle = iconColor;
+                ctx.lineWidth = 2.2;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                VM_PIN_ICONS[icon].forEach((d) => ctx.stroke(new Path2D(d)));
+                ctx.restore();
+            } else if (kind === 'url') {
+                if (img) ctx.drawImage(img, cx - box / 2, cy - box / 2, box, box);
+            } else if (kind === 'text') {
+                ctx.font = Math.round(box * 0.9) + 'px system-ui, sans-serif';
+                ctx.fillText(icon, cx, cy + 1);
+            } else if (shape === 'pin' || shape === 'drop') {
+                ctx.beginPath();
+                ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+                ctx.fillStyle = stroke;
+                ctx.fill();
+            }
+        }
+        try {
+            if (!map.hasImage(id)) map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+        } catch (_) { return false; }
+        return true;
+    };
+    if (kind === 'url') return vmLoadSymbolIcon(icon, iconColor).then(draw, () => draw(null));
+    return draw(null);
+}
+
+/** Draw cluster images on demand */
+function vmDrawClusterImage(map, id) {
+    // vm-cl|accent|onAccent|ring|label
+    const [, accent, onAccent, ring, label] = id.split('|');
     const ratio = 2;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) return false;
-    if (parts[0] === 'vm-pin') {
-        // vm-pin|color|ring|count
-        const [, color, ring, count] = parts;
-        const w = VM_PIN_W;
-        const h = VM_PIN_H;
-        canvas.width = w * ratio;
-        canvas.height = h * ratio;
-        ctx.scale(ratio, ratio);
-        const cx = w / 2;
-        const r = w / 2 - 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, h - 1);
-        ctx.bezierCurveTo(cx - 3, h - 9, 2, r + 9, 2, r + 2);
-        ctx.arc(cx, r + 2, r, Math.PI, 0);
-        ctx.bezierCurveTo(w - 2, r + 9, cx + 3, h - 9, cx, h - 1);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = ring;
-        ctx.stroke();
-        if (count) {
-            ctx.fillStyle = vmReadableOn(vmParseHex(color) ? color : '#2b7095');
-            ctx.font = 'bold ' + (count.length > 2 ? 9 : 11) + 'px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(count, cx, r + 2.5);
-        } else {
-            ctx.beginPath();
-            ctx.arc(cx, r + 2, 4, 0, Math.PI * 2);
-            ctx.fillStyle = ring;
-            ctx.fill();
-        }
-    } else if (parts[0] === 'vm-cl') {
-        // vm-cl|accent|onAccent|ring|label
-        const [, accent, onAccent, ring, label] = parts;
-        const size = label.length >= 4 ? 48 : label.length === 3 ? 42 : label.length === 2 ? 36 : 32;
-        canvas.width = size * ratio;
-        canvas.height = size * ratio;
-        ctx.scale(ratio, ratio);
-        const c = size / 2;
-        ctx.beginPath();
-        ctx.arc(c, c, c - 1, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
-        ctx.globalAlpha = 0.28;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.arc(c, c, c - 5, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = ring;
-        ctx.stroke();
-        ctx.fillStyle = onAccent;
-        ctx.font = 'bold 13px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, c, c + 0.5);
-    } else {
-        return false;
-    }
+    const size = label.length >= 4 ? 48 : label.length === 3 ? 42 : label.length === 2 ? 36 : 32;
+    canvas.width = size * ratio;
+    canvas.height = size * ratio;
+    ctx.scale(ratio, ratio);
+    const c = size / 2;
+    ctx.beginPath();
+    ctx.arc(c, c, c - 1, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.28;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(c, c, c - 5, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ring;
+    ctx.stroke();
+    ctx.fillStyle = onAccent;
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, c, c + 0.5);
     if (!map.hasImage(id)) map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
     return true;
 }
 
-/** icon-image expressions for the current palette */
+/** icon-image expressions for the current palette (empty fill/stroke → accent/ring) */
 function vmPinImageExpr(pal) {
-    return ['concat', 'vm-pin|',
-        ['case', ['==', ['get', 'color'], ''], pal.accent, ['get', 'color']],
-        '|', pal.ring, '|',
+    return ['concat', 'vm-sym|', ['get', 'shape'], '|',
+        ['case', ['==', ['get', 'fill'], ''], pal.accent, ['get', 'fill']], '|',
+        ['case', ['==', ['get', 'stroke'], ''], pal.ring, ['get', 'stroke']], '|',
+        ['get', 'icon'], '|', ['get', 'ic'], '|', ['to-string', ['get', 'w']], '|', ['to-string', ['get', 'h']], '|',
         ['case', ['>', ['get', 'n'], 1], ['to-string', ['get', 'n']], '']];
 }
 function vmClusterImageExpr(pal) {
     return ['concat', 'vm-cl|', pal.accent, '|', pal.onAccent, '|', pal.ring, '|', ['to-string', ['get', 'point_count_abbreviated']]];
 }
 
-function vmParseMarkersAttr(el) {
-    const raw = el.getAttribute('markers');
-    if (!raw) return [];
+function vmParseJsonAttr(el, name, fallback) {
+    const raw = el.getAttribute(name);
+    if (!raw) return fallback;
     try {
-        const list = JSON.parse(raw);
-        return Array.isArray(list) ? list : [];
+        return JSON.parse(raw);
     } catch (e) {
-        console.warn('[maps] markers: invalid JSON', e);
-        return [];
+        console.warn('[maps] ' + name + ': invalid JSON', e);
+        return fallback;
     }
 }
 
-/** Build the marker state, the source, the layers and the handlers (once per map), then the data */
-function vmAddMarkers(el, map) {
-    // no source/layers for maps without markers (created later when the attribute appears)
-    if (!el._vmMarkers && !el.hasAttribute('markers')) return;
-    if (!el._vmMarkers) el._vmMarkers = ({
-        src: 'vm-markers', items: [], groups: [], proxies: new Map(), spider: null, popup: null, cluster: null, clusterMaxZoom: 16,
+function vmParseMarkersAttr(el) {
+    const list = vmParseJsonAttr(el, 'markers', []);
+    return Array.isArray(list) ? list : [];
+}
+
+/** Category rules (attribute categories): {key: {label, color, icon, shape, stroke, icon_color, size}}, "*" = default */
+function vmParseCategories(el) {
+    const cats = vmParseJsonAttr(el, 'categories', null);
+    return cats && typeof cats === 'object' && !Array.isArray(cats) ? cats : null;
+}
+
+/** Markers of the attribute and the points of all GeoJSON sources, normalized, with their symbol */
+function vmCollectMarkerItems(el) {
+    const raw = vmParseMarkersAttr(el).slice();
+    (el._vmGeoSources || []).forEach((src) => { if (src.points) raw.push(...src.points); });
+    const cats = vmParseCategories(el);
+    const items = raw.map((m, i) => vmNormalizeMarker(m, i)).filter(Boolean);
+    items.forEach((m, i) => {
+        m.index = i;
+        const src = m.source && (el._vmGeoSources || []).find((s) => s.key === m.source);
+        const rule = Object.assign({}, src ? src.defaults : null, vmResolveCategory(m.category, cats));
+        m.symbol = vmSymbolSpec(m, rule);
     });
-    vmSetMarkerData(el, map, true);
+    return items;
+}
+
+/** Legend key of a marker: its category when a rule (or, without rules, any category) exists, else '' (others) */
+function vmLegendKey(m, cats) {
+    if (!m.category) return '';
+    if (!cats) return m.category;
+    return cats[m.category] && m.category !== '*' ? m.category : '';
+}
+
+/** Create the marker state (once per map) and set the data; maps without markers get no source/layers */
+function vmAddMarkers(el, map) {
+    const geoPoints = (el._vmGeoSources || []).some((s) => s.points && s.points.length);
+    if (!el._vmMarkers && !el.hasAttribute('markers') && !geoPoints) return;
+    if (!el._vmMarkers) el._vmMarkers = ({
+        src: 'vm-markers', items: [], groups: [], syms: [], hidden: new Set(), proxies: new Map(),
+        spider: null, popup: null, cluster: null, clusterMaxZoom: 16,
+    });
+    vmSetMarkerData(el, map, !el._vmMarkers.drawn);
+    el._vmMarkers.drawn = true;
 }
 
 /** Debounced re-render after attribute changes */
@@ -3178,32 +3668,60 @@ function vmQueueMarkerRefresh(el) {
     clearTimeout(el._vmMarkerTimer);
     el._vmMarkerTimer = setTimeout(() => {
         if (!el._vmMap || !el.classList.contains('vm-map-ready')) return; // the load handler adds them
-        if (el._vmMarkers) vmSetMarkerData(el, el._vmMap, false); else vmAddMarkers(el, el._vmMap);
+        vmAddMarkers(el, el._vmMap);
     }, 0);
+}
+
+/** Popup, spider or focus on a marker: data updates (GeoJSON refresh) wait until the user is done */
+function vmMarkersBusy(el) {
+    const state = el._vmMarkers;
+    const map = el._vmMap;
+    if (!state || !map) return false;
+    const active = document.activeElement;
+    return !!(state.popup || state.spider
+        || (active && active !== map.getCanvas() && map.getCanvasContainer().contains(active)));
 }
 
 function vmSetMarkerData(el, map, initial) {
     const state = el._vmMarkers;
-    const items = vmParseMarkersAttr(el).map((m, i) => vmNormalizeMarker(m, i)).filter(Boolean);
-    items.forEach((m, i) => { m.index = i; });
+    const cats = vmParseCategories(el);
+    const items = vmCollectMarkerItems(el);
+    const visible = items.filter((m) => !state.hidden.has(vmLegendKey(m, cats)));
     state.items = items;
-    state.groups = vmGroupMarkers(items, VM_STACK_METERS);
+    state.visible = visible;
+    state.cats = cats;
+    state.deferred = false;
+    state.groups = vmGroupMarkers(visible, VM_STACK_METERS).map((grp) => grp.map((i) => visible[i].index));
     vmCollapseSpider(el, false);
     vmCloseMarkerPopup(el, false);
     // markers changed: proxies are rebuilt
     state.proxies.forEach((m) => m.remove());
     state.proxies.clear();
 
+    const defaultSym = vmSymbolSpec({}, null);
+    state.syms = state.groups.map((g) => {
+        if (g.length === 1) return items[g[0]].symbol;
+        // a stack keeps the look of its markers when they share it, the number replaces the icon
+        const first = items[g[0]].symbol;
+        const same = g.every((i) => items[i].symbol.fill === first.fill && items[i].symbol.shape === first.shape);
+        const base = same && first.shape !== 'none' ? first : defaultSym;
+        return Object.assign({}, base, { icon: '' });
+    });
     const features = state.groups.map((g, gi) => {
         const first = items[g[0]];
-        const custom = g.length === 1 && (first.html || first.icon) ? 1 : 0;
+        const sym = state.syms[gi];
         return {
             type: 'Feature',
-            properties: { g: gi, n: g.length, color: g.length === 1 ? first.color : '', custom, lat: first.lat },
+            properties: {
+                g: gi, n: g.length, lat: first.lat, custom: g.length === 1 && first.html ? 1 : 0,
+                shape: sym.shape, fill: sym.fill, stroke: sym.stroke, icon: encodeURIComponent(sym.icon), ic: sym.iconColor,
+                w: sym.w, h: sym.h, anchor: sym.anchor, top: g.length > 1 ? 1 : 0,
+            },
             geometry: { type: 'Point', coordinates: [first.lng, first.lat] },
         };
     });
     const data = { type: 'FeatureCollection', features };
+    // the total decides, so toggling categories does not switch clustering
     const cluster = vmShouldCluster(items.length, el.getAttribute('cluster'), VM_CLUSTER_THRESHOLD);
 
     // clustering can only be switched by re-creating the source
@@ -3226,9 +3744,10 @@ function vmSetMarkerData(el, map, initial) {
         map.getSource(state.src).setData(data);
     }
     vmBindMarkerHandlers(el, map);
+    vmRenderLegend(el);
     vmRenderMarkerList(el);
 
-    if (initial && items.length > 1 && el.getAttribute('fit-bounds') !== 'false') vmFitMarkerBounds(map, items);
+    if (initial && visible.length > 1 && el.getAttribute('fit-bounds') !== 'false') vmFitMarkerBounds(map, visible);
     vmQueueMarkerDomSync(el);
 }
 
@@ -3238,14 +3757,14 @@ function vmAddMarkerLayers(el, map) {
         id: 'vm-markers-pin',
         type: 'symbol',
         source: 'vm-markers',
-        filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'custom'], 0]],
+        filter: VM_PIN_LAYER_FILTER,
         layout: {
             'icon-image': vmPinImageExpr(pal),
-            'icon-anchor': 'bottom',
+            'icon-anchor': ['get', 'anchor'],
             'icon-allow-overlap': true,
             'icon-ignore-placement': true,
-            // southern pins in front
-            'symbol-sort-key': ['-', 0, ['get', 'lat']],
+            // southern pins in front, stacks (count badge) above single pins
+            'symbol-sort-key': ['+', ['-', 0, ['get', 'lat']], ['*', ['get', 'top'], 1000]],
         },
     });
     map.addLayer({
@@ -3274,6 +3793,8 @@ function vmRefreshMarkerColors(el) {
     el.style.setProperty('--vm-marker-accent', pal.accent);
     el.style.setProperty('--vm-marker-on-accent', pal.onAccent);
     el.style.setProperty('--vm-marker-ring', pal.ring);
+    // the legend carries inline SVG with the palette colours
+    vmRenderLegend(el, true);
 }
 
 function vmBindMarkerHandlers(el, map) {
@@ -3328,15 +3849,22 @@ async function vmActivateCluster(el, clusterId, center, viaKeyboard) {
     vmMoveCamera(map, { center, zoom: Math.min(zoom, maxZoom) }, 'ease');
 }
 
+/** Screen box of a drawn symbol at a point */
+function vmSymbolBox(p, sym) {
+    const halfW = Math.max(8, sym.w / 2 - 3);
+    const top = sym.anchor === 'bottom' ? p.y - sym.h : p.y - sym.h / 2;
+    const bottom = sym.anchor === 'bottom' ? p.y : p.y + sym.h / 2;
+    return [[p.x - halfW, top], [p.x + halfW, bottom]];
+}
+
 /** Click/Enter on a pin: overlapping pins → spiderfy, otherwise the popup (combined for stacked markers) */
 function vmActivateGroup(el, g, viaKeyboard, trigger = null) {
     const map = el._vmMap;
     const state = el._vmMarkers;
     const first = state.items[state.groups[g][0]];
-    const p = map.project([first.lng, first.lat]);
-    const box = [[p.x - 10, p.y - VM_PIN_H], [p.x + 10, p.y]];
-    const near = map.queryRenderedFeatures(box, { layers: ['vm-markers-pin'] });
+    const near = map.queryRenderedFeatures(vmSymbolBox(map.project([first.lng, first.lat]), state.syms[g]), { layers: ['vm-markers-pin'] });
     const groups = [...new Set(near.map((f) => f.properties.g))];
+    if (!groups.includes(g)) groups.unshift(g);
     if (groups.length > 1 && !(state.spider && state.spider.groups.includes(g))) {
         vmSpiderfy(el, [first.lng, first.lat], groups, viaKeyboard);
         return;
@@ -3344,8 +3872,22 @@ function vmActivateGroup(el, g, viaKeyboard, trigger = null) {
     vmOpenGroupPopup(el, g, [first.lng, first.lat], { focus: viaKeyboard, trigger });
 }
 
-/** Popup for a group of markers (one marker or a stack at one address) */
-function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, offset = VM_PIN_H } = {}) {
+/** Popup offsets for a symbol (anchor bottom: above the tip, center: around the middle) */
+function vmPopupOffset(sym) {
+    const w = sym ? sym.w : 26;
+    const h = sym ? sym.h : 36;
+    const bottomAnchored = !sym || sym.anchor === 'bottom';
+    const up = bottomAnchored ? h : h / 2;
+    const down = bottomAnchored ? 0 : h / 2;
+    const mid = bottomAnchored ? -h / 2 : 0;
+    return {
+        center: [0, mid], top: [0, down], 'top-left': [0, down], 'top-right': [0, down],
+        bottom: [0, -up], 'bottom-left': [0, -up], 'bottom-right': [0, -up], left: [w / 2, mid], right: [-w / 2, mid],
+    };
+}
+
+/** Popup for a group of markers (one marker or a stack at one address); highlight = index of a stacked marker */
+function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, sym = null, highlight = null } = {}) {
     const map = el._vmMap;
     const state = el._vmMarkers;
     const members = state.groups[g].map((i) => state.items[i]);
@@ -3370,16 +3912,12 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, offset
                 const body = m.popup ? vmMarkerPopupHtml(m, t.website)
                     : (m.address ? '<p class="vm-popup-address">' + vmEscapeHtml(m.address) + '</p>' : '')
                       + (m.url ? '<p class="vm-popup-link"><a href="' + vmEscapeHtml(m.url) + '">' + vmEscapeHtml(t.website) + '</a></p>' : '');
-                return '<li><h3 class="vm-popup-title">' + vmEscapeHtml(name) + '</h3>' + (m.popup ? '<div>' + body + '</div>' : body) + '</li>';
+                return '<li data-vm-index="' + m.index + '"' + (m.index === highlight ? ' class="vm-popup-current" aria-current="true"' : '') + '>'
+                    + '<h3 class="vm-popup-title">' + vmEscapeHtml(name) + '</h3>' + (m.popup ? '<div>' + body + '</div>' : body) + '</li>';
             }).join('')
             + '</ol>';
     }
-    const half = Math.round(offset / 2);
-    const popupOffset = {
-        center: [0, -half], top: [0, 0], 'top-left': [0, 0], 'top-right': [0, 0],
-        bottom: [0, -offset], 'bottom-left': [0, -offset], 'bottom-right': [0, -offset], left: [12, -half], right: [-12, -half],
-    };
-    const popup = new maplibregl.Popup({ focusAfterOpen: false, offset: popupOffset, maxWidth: '320px', className: 'vm-marker-popup' })
+    const popup = new maplibregl.Popup({ focusAfterOpen: false, offset: vmPopupOffset(sym || state.syms[g]), maxWidth: '320px', className: 'vm-marker-popup' })
         .setLngLat(lngLat)
         .setDOMContent(wrap)
         .addTo(map);
@@ -3388,6 +3926,8 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, offset
     popupEl.setAttribute('aria-label', label);
     const closeBtn = popupEl.querySelector('.maplibregl-popup-close-button');
     if (closeBtn) closeBtn.setAttribute('aria-label', t.popup_close);
+    const current = wrap.querySelector('.vm-popup-current');
+    if (current) current.parentElement.scrollTop = current.offsetTop - current.parentElement.offsetTop;
     const restore = trigger || (document.activeElement && el.contains(document.activeElement) ? document.activeElement : null);
     state.popup = popup;
     state.popupGroup = g;
@@ -3396,6 +3936,7 @@ function vmOpenGroupPopup(el, g, lngLat, { focus = false, trigger = null, offset
         if (state.popup === popup || state.popup === null) { state.popup = null; state.popupGroup = null; vmMarkListActive(el, []); }
         const mode = vmGetPopupFocusMode(el, 'restore');
         if (mode !== 'none' && restore && restore.isConnected && popup._vmRestoreFocus !== false) restore.focus({ preventScroll: true });
+        if (state.deferred && !state.spider) vmQueueMarkerRefresh(el);
     });
     if (focus) requestAnimationFrame(() => (closeBtn || popupEl).focus({ preventScroll: true }));
     el.dispatchEvent(new CustomEvent('vectormap:markeropen', {
@@ -3416,7 +3957,17 @@ function vmCloseMarkerPopup(el, restoreFocus = true) {
     return true;
 }
 
-/** Fan out markers around a centre: leader lines (layer), focusable pins (DOM) */
+/** Hide the original pins of spiderfied groups (the fanned-out pins replace them) */
+function vmSetSpiderFilter(el, groups) {
+    const map = el._vmMap;
+    if (!map || !map.getLayer('vm-markers-pin')) return;
+    const filter = groups && groups.length
+        ? ['all', ...VM_PIN_LAYER_FILTER.slice(1), ['!', ['in', ['get', 'g'], ['literal', groups]]]]
+        : VM_PIN_LAYER_FILTER;
+    try { map.setFilter('vm-markers-pin', filter); } catch (_) { /* style switching */ }
+}
+
+/** Fan out markers around a centre: leader lines (layer), focusable pins (DOM); returns [{g, pos, btn, sym}] */
 function vmSpiderfy(el, center, groups, viaKeyboard) {
     const map = el._vmMap;
     const state = el._vmMarkers;
@@ -3431,38 +3982,39 @@ function vmSpiderfy(el, center, groups, viaKeyboard) {
     container.setAttribute('role', 'group');
     container.setAttribute('aria-label', vmT('spider_label', { count: groups.length }));
     const markers = [];
+    const entries = [];
+    const iconUrl = (u) => vmDataUrl(u);
     groups.forEach((g, i) => {
         const pos = map.unproject([origin.x + offsets[i].x, origin.y + offsets[i].y]);
         legs.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [center, [pos.lng, pos.lat]] } });
         const members = state.groups[g].map((idx) => state.items[idx]);
         const first = members[0];
+        const sym = state.syms[g];
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'vm-spider-pin';
         const name = members.length > 1 ? vmT('stack_label', { count: members.length }) : vmMarkerName(first, vmT('marker_fallback', { n: first.index + 1 }));
         btn.setAttribute('aria-label', name);
-        if (first.html || first.icon) {
+        const custom = members.length === 1 && first.html;
+        if (custom) {
             btn.classList.add('vm-spider-pin--custom');
-            const custom = vmCreateMarkerEl(first);
-            if (custom) btn.appendChild(custom);
+            const node = vmCreateMarkerEl(first);
+            if (node) btn.appendChild(node);
         } else {
-            btn.innerHTML = '<svg class="vm-spider-pin-shape" viewBox="0 0 26 36" width="26" height="36" aria-hidden="true" focusable="false">'
-                + '<path d="M13 35C10 27 2 22 2 13a11 11 0 0 1 22 0c0 9-8 14-11 22z"/></svg>'
-                + (members.length > 1
-                    ? '<span class="vm-spider-pin-count" aria-hidden="true">' + members.length + '</span>'
-                    : '<span class="vm-spider-pin-dot" aria-hidden="true"></span>');
-            if (members.length === 1 && first.color) btn.style.setProperty('--vm-pin-color', first.color);
+            btn.innerHTML = vmSymbolSvg(sym, pal, members.length, iconUrl);
         }
+        const anchor = custom ? (first.anchor || 'bottom') : sym.anchor;
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const popup = vmOpenGroupPopup(el, g, [pos.lng, pos.lat], { focus: e.detail === 0, trigger: btn, offset: first.html || first.icon ? 30 : 34 });
+            const popup = vmOpenGroupPopup(el, g, [pos.lng, pos.lat], { focus: e.detail === 0, trigger: btn, sym: custom ? { w: 30, h: 30, anchor } : sym });
             popup._vmFromSpider = true;
         });
-        const marker = new maplibregl.Marker({ element: btn, anchor: first.html || first.icon ? (first.anchor || 'bottom') : 'bottom' })
+        const marker = new maplibregl.Marker({ element: btn, anchor })
             .setLngLat(pos)
             .addTo(map);
         markers.push(marker);
         container.appendChild(btn);
+        entries.push({ g, pos: [pos.lng, pos.lat], btn, sym: custom ? { w: 30, h: 30, anchor } : sym });
     });
     // group for screen readers: the pins stay positioned by MapLibre, the group only names them
     const host = map.getCanvasContainer();
@@ -3478,11 +4030,13 @@ function vmSpiderfy(el, center, groups, viaKeyboard) {
             paint: { 'line-color': pal.accent, 'line-width': 1.5, 'line-opacity': 0.9 },
         }, map.getLayer('vm-markers-pin') ? 'vm-markers-pin' : undefined);
     }
+    vmSetSpiderFilter(el, groups);
     // MapLibre markers are positioned children of the canvas container – move them into the labelled group
     host.appendChild(container);
     markers.forEach((m) => container.appendChild(m.getElement()));
     state.spider = { groups, markers, container, trigger: document.activeElement && el.contains(document.activeElement) ? document.activeElement : null };
     if (viaKeyboard && markers[0]) requestAnimationFrame(() => markers[0].getElement().focus({ preventScroll: true }));
+    return entries;
 }
 
 /** Collapse spiderfied markers; true when there were some. restoreFocus: back to the cluster/pin proxy */
@@ -3496,7 +4050,9 @@ function vmCollapseSpider(el, restoreFocus) {
     container.remove();
     const map = el._vmMap;
     if (map && map.getSource('vm-markers-spider')) map.getSource('vm-markers-spider').setData({ type: 'FeatureCollection', features: [] });
+    vmSetSpiderFilter(el, null);
     if (restoreFocus && trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (state.deferred && !state.popup) vmQueueMarkerRefresh(el);
     return true;
 }
 
@@ -3575,11 +4131,94 @@ function vmCreateProxy(el, item) {
             if (custom) btn.appendChild(custom);
             anchor = first.anchor || 'bottom';
         } else {
-            btn.className = 'vm-marker-proxy';
+            const sym = state.syms[p.g];
+            btn.className = 'vm-marker-proxy vm-marker-proxy--' + sym.shape;
+            // CSSOM (CSP-safe): the focus ring follows the size of the drawn symbol
+            btn.style.width = sym.w + 'px';
+            btn.style.height = sym.h + 'px';
+            anchor = sym.anchor;
         }
         btn.addEventListener('click', (e) => { e.stopPropagation(); vmActivateGroup(el, p.g, e.detail === 0, btn); });
     }
     return new maplibregl.Marker({ element: btn, anchor }).setLngLat([item.lng, item.lat]).addTo(map);
+}
+
+/* --- legend (attribute legend): categories with symbol and count, toggles unless legend="static" --- */
+
+/** Legend entries: the category rules in their order (or the categories found), then "others" */
+function vmLegendEntries(el) {
+    const state = el._vmMarkers;
+    const cats = state.cats;
+    const counts = new Map();
+    state.items.forEach((m) => { const k = vmLegendKey(m, cats); counts.set(k, (counts.get(k) || 0) + 1); });
+    const keys = cats ? Object.keys(cats).filter((k) => k !== '*' && counts.has(k)) : [...counts.keys()].filter((k) => k !== '');
+    if (counts.has('')) keys.push('');
+    return keys.map((key) => {
+        const rule = key === '' ? (cats && cats['*']) || null : (cats && cats[key]) || null;
+        const label = key === '' ? vmT('category_other') : String((rule && rule.label) || key);
+        const sample = state.items.find((m) => vmLegendKey(m, cats) === key);
+        return { key, label, count: counts.get(key) || 0, sym: sample ? sample.symbol : vmSymbolSpec({}, rule) };
+    });
+}
+
+function vmRenderLegend(el, recolor = false) {
+    const state = el._vmMarkers;
+    const mode = el.getAttribute('legend');
+    if (mode === null || mode === 'false' || !state) {
+        if (el._vmLegend) { el._vmLegend.remove(); el._vmLegend = null; }
+        return;
+    }
+    const entries = vmLegendEntries(el);
+    const toggles = mode !== 'static';
+    const pos = vmNormalizeControlPosition(el.getAttribute('legend-position') || 'below', 'below');
+    const overlay = (el.getAttribute('legend-position') || 'below') !== 'below';
+    const signature = [toggles, overlay, pos, entries.map((e) => e.key).join('\u0001')].join('|');
+    let wrap = el._vmLegend;
+    if (wrap && wrap._vmSignature !== signature) { wrap.remove(); wrap = el._vmLegend = null; }
+    const pal = vmMarkerPalette(el);
+    const iconUrl = (u) => vmDataUrl(u);
+    const small = (sym) => Object.assign({}, sym, { w: Math.round((sym.w * 20) / sym.h), h: 20 });
+    if (!wrap) {
+        const titleId = 'vm-lg-' + Math.random().toString(36).slice(2, 8);
+        wrap = document.createElement(toggles ? 'fieldset' : 'div');
+        wrap.className = 'vm-legend' + (overlay ? ' vm-legend--overlay vm-legend--' + pos : '');
+        if (!toggles) { wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-labelledby', titleId); }
+        wrap.innerHTML = (toggles ? '<legend class="vm-legend-title">' : '<p class="vm-legend-title" id="' + titleId + '">')
+            + vmEscapeHtml(vmT('legend')) + (toggles ? '</legend>' : '</p>')
+            + '<ul class="vm-legend-items">'
+            + entries.map((e) => '<li class="vm-legend-entry" data-vm-cat="' + vmEscapeHtml(e.key) + '">'
+                + (toggles ? '<label class="vm-legend-item"><input type="checkbox" class="vm-legend-check">' : '<span class="vm-legend-item">')
+                + '<span class="vm-legend-symbol"></span><span class="vm-legend-label"></span>'
+                + (toggles ? '</label>' : '</span>') + '</li>').join('')
+            + '</ul>'
+            + (toggles ? '<p class="vm-sr-only vm-legend-status" role="status" aria-live="polite"></p>' : '');
+        wrap._vmSignature = signature;
+        if (toggles) {
+            wrap.addEventListener('change', (e) => {
+                const input = e.target.closest('.vm-legend-check');
+                if (!input) return;
+                const key = input.closest('[data-vm-cat]').getAttribute('data-vm-cat');
+                if (input.checked) state.hidden.delete(key); else state.hidden.add(key);
+                vmSetMarkerData(el, el._vmMap, false);
+                const status = wrap.querySelector('.vm-legend-status');
+                if (status) status.textContent = vmT('legend_status', { count: state.visible.length, total: state.items.length });
+            });
+        }
+        if (overlay) el.appendChild(wrap);
+        else if (el._vmMarkerList) el._vmMarkerList.before(wrap);
+        else el.after(wrap);
+        el._vmLegend = wrap;
+        recolor = true;
+    }
+    if (overlay) vmApplySchemeClass(wrap, !!el._vmDark);
+    entries.forEach((e) => {
+        const li = [...wrap.querySelectorAll('.vm-legend-entry')].find((n) => n.getAttribute('data-vm-cat') === e.key);
+        if (!li) return;
+        li.querySelector('.vm-legend-label').textContent = vmT('legend_item', { label: e.label, count: e.count });
+        if (recolor) li.querySelector('.vm-legend-symbol').innerHTML = vmSymbolSvg(small(e.sym), pal, 1, iconUrl);
+        const input = li.querySelector('.vm-legend-check');
+        if (input) input.checked = !state.hidden.has(e.key);
+    });
 }
 
 /* --- marker list (attribute marker-list) --- */
@@ -3597,18 +4236,20 @@ function vmRenderMarkerList(el) {
         const headingId = 'vm-ml-' + Math.random().toString(36).slice(2, 8);
         wrap.setAttribute('aria-labelledby', headingId);
         wrap.innerHTML = '<h2 class="vm-marker-list-heading" id="' + headingId + '"></h2><ol class="vm-marker-list-items"></ol>';
-        el.after(wrap);
+        // below the map (and below a legend that sits below the map); it follows the page colours
+        const legendBelow = el._vmLegend && !el._vmLegend.classList.contains('vm-legend--overlay');
+        (legendBelow ? el._vmLegend : el).after(wrap);
         el._vmMarkerList = wrap;
         wrap.addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-vm-index]');
             if (btn) vmShowMarker(el, parseInt(btn.dataset.vmIndex, 10), { focus: true, trigger: btn });
         });
     }
-    vmApplySchemeClass(wrap, !!el._vmDark);
-    wrap.querySelector('.vm-marker-list-heading').textContent = vmT('marker_list') + ' (' + vmT('marker_list_count', { count: state.items.length }) + ')';
+    const visible = state.visible || state.items;
+    wrap.querySelector('.vm-marker-list-heading').textContent = vmT('marker_list') + ' (' + vmT('marker_list_count', { count: visible.length }) + ')';
     const ol = wrap.querySelector('.vm-marker-list-items');
     const fallback = (m) => vmT('marker_fallback', { n: m.index + 1 });
-    ol.innerHTML = state.items.map((m) => '<li><button type="button" class="vm-marker-list-item" data-vm-index="' + m.index + '">'
+    ol.innerHTML = visible.map((m) => '<li><button type="button" class="vm-marker-list-item" data-vm-index="' + m.index + '">'
         + '<span class="vm-marker-list-title">' + vmEscapeHtml(vmMarkerName(m, fallback(m))) + '</span>'
         + (m.address && m.title ? '<span class="vm-marker-list-address">' + vmEscapeHtml(m.address) + '</span>' : '')
         + '</button></li>').join('');
@@ -3621,12 +4262,13 @@ function vmMarkListActive(el, indices) {
     indices.forEach((i) => wrap.querySelector('button[data-vm-index="' + i + '"]')?.setAttribute('aria-current', 'true'));
 }
 
-/** Bring one marker into view (unclustered) and open its popup */
+/** Bring one marker into view (unclustered) and open its popup; hidden (category off) → false */
 function vmShowMarker(el, index, { focus = false, trigger = null } = {}) {
     const map = el._vmMap;
     const state = el._vmMarkers;
     if (!map || !state || !state.items[index]) return Promise.resolve(false);
     const g = state.groups.findIndex((grp) => grp.includes(index));
+    if (g < 0) return Promise.resolve(false);
     const m = state.items[index];
     vmCollapseSpider(el, false);
     vmCloseMarkerPopup(el, false);
@@ -3634,16 +4276,21 @@ function vmShowMarker(el, index, { focus = false, trigger = null } = {}) {
     const zoom = Math.min(map.getMaxZoom(), Math.max(map.getZoom(), minZoom));
     return new Promise((resolve) => {
         const open = () => {
-            // still hidden by a nearby marker (< 5 m)? → fan out, otherwise the popup
+            // still hidden by a nearby marker (< 5 m)? → fan out and open this marker's popup on its fanned-out pin
             const near = [];
             state.groups.forEach((grp, gi) => {
                 if (gi !== g && vmDistanceMeters(state.items[grp[0]], m) <= VM_SPIDER_METERS) near.push(gi);
             });
             if (near.length) {
-                vmSpiderfy(el, [m.lng, m.lat], [g, ...near], focus);
+                const entries = vmSpiderfy(el, [m.lng, m.lat], [g, ...near], false) || [];
+                const entry = entries.find((e) => e.g === g);
                 if (state.spider) state.spider.trigger = trigger;
+                if (entry) {
+                    const popup = vmOpenGroupPopup(el, g, entry.pos, { focus, trigger: trigger || entry.btn, sym: entry.sym, highlight: index });
+                    popup._vmFromSpider = true;
+                }
             } else {
-                vmOpenGroupPopup(el, g, [m.lng, m.lat], { focus, trigger });
+                vmOpenGroupPopup(el, g, [m.lng, m.lat], { focus, trigger, highlight: index });
             }
             resolve(true);
         };
@@ -4438,88 +5085,136 @@ function vmStartNearbyWithLocate(el, map, filter, radius, labelAttr) {
     );
 }
 
-/* ---------- GeoJSON-Support ---------- */
-
-/**
- * Lädt und rendert externes oder inline GeoJSON auf der Karte.
- * Relative URLs werden direkt gefetcht, absolute URLs laufen über den REDAXO-Proxy.
- * @param {HTMLElement} el
- * @param {maplibregl.Map} map
+/* ---------- GeoJSON ----------
+ * Sources: the attribute geojson (URL or inline JSON, with geojson-color/-opacity/-popup/-map/-filter/-refresh) and
+ * the attribute geojson-sources (JSON array, see the doc block at the top). Same-origin URLs (relative, /media/…) are
+ * fetched directly, other hosts through the proxy (PHP whitelist). Points join the marker pipeline (clustering,
+ * spiderfy, legend, marker list), polygons/lines/region labels become layers of their own source per GeoJSON source.
  */
+
 let vmGeoJsonCounter = 0;
+const VM_GEO_MARKER_KEYS = ['category', 'color', 'icon', 'shape', 'stroke', 'icon_color', 'size'];
 
+/** Source configurations of an element */
+function vmGeoJsonConfigs(el) {
+    const list = [];
+    const legacy = el.getAttribute('geojson');
+    if (legacy && legacy.trim()) {
+        const trimmed = legacy.trim();
+        const inline = trimmed.startsWith('{') || trimmed.startsWith('[');
+        const cfg = {
+            url: inline ? '' : trimmed,
+            data: null,
+            map: vmParseJsonAttr(el, 'geojson-map', null),
+            filter: vmParseJsonAttr(el, 'geojson-filter', null),
+            refresh: parseFloat(el.getAttribute('geojson-refresh') || '0') || 0,
+            popup: el.getAttribute('geojson-popup') || '',
+            color: el.getAttribute('geojson-color') || '',
+            opacity: el.hasAttribute('geojson-opacity') ? parseFloat(el.getAttribute('geojson-opacity')) : null,
+            marker: null,
+        };
+        if (inline) {
+            try { cfg.data = JSON.parse(trimmed); } catch (err) { console.warn('[maps] geojson: invalid JSON', err); cfg.data = null; }
+        }
+        // legacy: geojson-color also coloured the points
+        if (cfg.color) cfg.marker = { color: cfg.color };
+        if (cfg.url || cfg.data) list.push(cfg);
+    }
+    const extra = vmParseJsonAttr(el, 'geojson-sources', []);
+    (Array.isArray(extra) ? extra : []).forEach((s) => {
+        if (!s || typeof s !== 'object' || (!s.url && !s.data)) return;
+        list.push({
+            url: s.url ? String(s.url) : '',
+            data: s.data && typeof s.data === 'object' ? s.data : null,
+            map: s.map && typeof s.map === 'object' ? s.map : null,
+            filter: s.filter && typeof s.filter === 'object' ? s.filter : null,
+            refresh: parseFloat(s.refresh || 0) || 0,
+            popup: s.popup ? String(s.popup) : '',
+            color: s.color ? String(s.color) : '',
+            opacity: s.opacity !== undefined ? parseFloat(s.opacity) : null,
+            marker: s.marker && typeof s.marker === 'object' ? s.marker : null,
+        });
+    });
+    return list;
+}
+
+/** Load all GeoJSON sources of an element (once; after a style switch the layers stay through vmSetStyleKeepingOwn) */
 async function vmLoadGeoJson(el, map) {
-    const geojsonAttr = el.getAttribute('geojson');
-    if (!geojsonAttr) return;
-    // schon geladen (z. B. zurück vom Satellitenbild): nicht neu abrufen
-    if (el._vmGeoJsonData) {
-        vmRenderGeoJson(el, map, el._vmGeoJsonData);
-        return;
-    }
-
-    let data;
-    const trimmed = geojsonAttr.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        // Inline-JSON
-        try { data = JSON.parse(trimmed); } catch (err) {
-            console.warn('[maps] geojson: invalid JSON', err); return;
-        }
-    } else {
-        // URL: relativ → direkt, absolut → via Proxy
-        const url = trimmed.startsWith('http') ? vmProxyUrl(trimmed) : trimmed;
-        try {
-            const res = await fetch(url);
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            data = await res.json();
-        } catch (err) {
-            console.warn('[maps] geojson: URL could not be loaded', err); return;
-        }
-    }
-
-    el._vmGeoJsonData = data;
-    vmRenderGeoJson(el, map, data);
+    if (el._vmGeoSources) return;
+    const configs = vmGeoJsonConfigs(el);
+    if (!configs.length) return;
+    const gen = (el._vmGeoGen = (el._vmGeoGen || 0) + 1);
+    el._vmGeoSources = configs.map((cfg, i) => ({
+        key: 'geo' + (i + 1),
+        id: 'vm-geojson-' + (++vmGeoJsonCounter),
+        cfg,
+        defaults: Object.fromEntries(Object.entries(cfg.marker || {}).filter(([k]) => VM_GEO_MARKER_KEYS.includes(k))),
+        text: '',
+        data: null,
+        points: [],
+        timer: null,
+        due: false,
+    }));
+    await Promise.all(el._vmGeoSources.map((src) => vmFetchGeoSource(src)));
+    if (gen !== el._vmGeoGen || el._vmMap !== map) return;
+    el._vmGeoSources.forEach((src) => vmApplyGeoSource(el, map, src));
+    vmAddMarkers(el, map);
+    if (el.getAttribute('fit-bounds') !== 'false') vmFitGeoBounds(el, map);
+    vmStartGeoRefresh(el, map);
 }
 
-/**
- * Popup of a GeoJSON feature: the property named by geojson-popup (HTML of the editor), otherwise all properties as
- * a table (escaped – the data may come from elsewhere).
- */
-function vmGeoJsonPopupHtml(props, popupProp, skipMarkerProps) {
-    if (popupProp && props[popupProp] !== undefined) return String(props[popupProp]);
-    const rows = Object.entries(props)
-        .filter(([k, v]) => v !== null && v !== '' && typeof v !== 'object' && !(skipMarkerProps && k.startsWith('marker-')))
-        .map(([k, v]) => '<tr><th scope="row">' + vmEscapeHtml(k) + '</th><td>' + vmEscapeHtml(String(v)) + '</td></tr>');
-    return rows.length ? '<table class="vm-popup-table">' + rows.join('') + '</table>' : '';
+/** Fetch (or take inline) the data of a source; true when it changed */
+async function vmFetchGeoSource(src, refresh = false) {
+    if (src.cfg.data) {
+        if (src.data) return false;
+        src.data = src.cfg.data;
+        return true;
+    }
+    const url = vmDataUrl(src.cfg.url);
+    if (!url) return false;
+    try {
+        const res = await fetch(url, refresh ? { cache: 'no-store' } : undefined);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const text = await res.text();
+        if (text === src.text) return false;
+        const data = JSON.parse(text);
+        src.text = text;
+        src.data = data;
+        return true;
+    } catch (err) {
+        console.warn('[maps] geojson: URL could not be loaded', src.cfg.url, err);
+        return false;
+    }
 }
 
-/**
- * Rendert GeoJSON-Daten als Map-Layer (Flächen, Linien, Punkte).
- * @param {HTMLElement} el
- * @param {maplibregl.Map} map
- * @param {object} data - GeoJSON Feature oder FeatureCollection
- */
-function vmRenderGeoJson(el, map, data) {
-    const color     = el.getAttribute('geojson-color')   || '#2b7095';
-    const opacity   = parseFloat(el.getAttribute('geojson-opacity') || '0.3');
-    const popupProp = el.getAttribute('geojson-popup') || '';
+/** Points → markers of the source, the rest → its layers */
+function vmApplyGeoSource(el, map, src) {
+    const data = src.data;
+    if (!data) return;
+    const { cfg } = src;
+    src.points = vmGeoJsonToMarkers(data, { mapping: cfg.map, popupProp: cfg.popup, filter: cfg.filter, source: src.key })
+        .map((m) => (src.defaults.category && !m.category ? Object.assign(m, { category: String(src.defaults.category) }) : m));
+    let features = [];
+    if (data.type === 'FeatureCollection' && Array.isArray(data.features)) features = data.features;
+    else if (data.type === 'Feature') features = [data];
+    const isLabel = (p) => p && (p.vm_label === true || p.vm_label === 1 || p.vm_label === '1');
+    const rest = features.filter((f) => f && f.geometry
+        && (!['Point', 'MultiPoint'].includes(f.geometry.type) || isLabel(f.properties))
+        && (isLabel(f.properties) || vmFeatureMatches(f.properties || {}, cfg.filter)));
+    const restData = { type: 'FeatureCollection', features: rest };
+    if (map.getSource(src.id)) map.getSource(src.id).setData(restData);
+    else vmRenderGeoJson(el, map, src, restData);
+}
 
-    // Auf FeatureCollection normalisieren
-    if (data.type === 'Feature')  data = { type: 'FeatureCollection', features: [data] };
-    if (!data.features)           data = { type: 'FeatureCollection', features: [] };
-
-    // feste ID je Element: nach einem Stilwechsel (Satellit ↔ Vektor) werden nur Quelle und Ebenen neu angelegt –
-    // Marker (überleben setStyle), Klick-Handler und das Einpassen nicht noch einmal
-    const firstRender = !el._vmGeoJsonId;
-    const id = el._vmGeoJsonId || (el._vmGeoJsonId = 'vm-geojson-' + (++vmGeoJsonCounter));
-    if (map.getSource(id)) return;
+/** Layers of a source: polygons, lines, region labels; click popups for polygons and lines */
+function vmRenderGeoJson(el, map, src, data) {
+    const { cfg, id } = src;
+    const color = cfg.color || '#2b7095';
+    const opacity = Number.isFinite(cfg.opacity) ? cfg.opacity : 0.3;
     map.addSource(id, { type: 'geojson', data });
 
-    // Filter als Ausdrücke (['geometry-type'], Multi-Varianten eingeschlossen) – die alte $type-Syntax gemischt mit
-    // Ausdrücken ist ungültig (MapLibre verwirft den Filter, ab v6 ein Fehler)
-    // fill- und circle-Layer brauchen keinen Filter (MapLibre ignoriert inkompatible Geometrien)
-
-    // Flächen (Polygon / MultiPolygon) — Feature-Properties (fill, fill_opacity)
-    // überschreiben die globalen Attribut-Werte (z. B. aus dem Regionen-Builder)
+    // filters as expressions (['geometry-type'], multi variants included); fill ignores other geometries
+    // polygons — feature properties (fill, fill_opacity) override the attribute values (e.g. from the region builder)
     map.addLayer({
         id: id + '-fill', type: 'fill', source: id,
         paint: {
@@ -4532,72 +5227,26 @@ function vmRenderGeoJson(el, map, data) {
         filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
         paint: { 'line-color': ['coalesce', ['get', 'fill'], color], 'line-width': 2 },
     });
-
-    // Linien (LineString / MultiLineString)
     map.addLayer({
         id: id + '-line', type: 'line', source: id,
         filter: ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
-        paint: { 'line-color': color, 'line-width': 3, 'line-opacity': Math.min(opacity * 3, 1) },
+        paint: { 'line-color': ['coalesce', ['get', 'stroke'], color], 'line-width': 3, 'line-opacity': Math.min(opacity * 3, 1) },
         layout: { 'line-join': 'round', 'line-cap': 'round' },
     });
-
-    // Punkte (Point / MultiPoint) → echte maplibregl.Marker-Pins (Simplestyle-kompatibel)
-    // Unterstützte GeoJSON-Properties: marker-color, marker-symbol
-    const isLabelFeature = (feature) => {
-        const props = feature && feature.properties ? feature.properties : {};
-        return props.vm_label === true || props.vm_label === 1 || props.vm_label === '1';
-    };
-
-    const pointFeatures = data.features.filter(
-        f => f.geometry && (f.geometry.type === 'Point' || f.geometry.type === 'MultiPoint') && !isLabelFeature(f)
-    );
-    if (firstRender) pointFeatures.forEach(f => {
-        const props     = f.properties || {};
-        const mColor    = props['marker-color'] || color;
-        const mSymbol   = props['marker-symbol'] || '';
-        const coords    = f.geometry.type === 'Point'
-            ? [f.geometry.coordinates]
-            : f.geometry.coordinates;
-
-        const buildPopup = () => vmGeoJsonPopupHtml(props, popupProp, true);
-
-        coords.forEach(coord => {
-            let markerEl = null;
-            if (mSymbol) {
-                markerEl = document.createElement('div');
-                markerEl.className = 'vm-custom-marker vm-geojson-pin';
-                markerEl.style.setProperty('--vm-pin-color', mColor);
-                markerEl.textContent = mSymbol;
-            }
-            const markerOpts = markerEl ? { element: markerEl } : { color: mColor };
-            const m = new maplibregl.Marker(markerOpts).setLngLat([coord[0], coord[1]]);
-            const popupHtml = buildPopup();
-            if (popupHtml) {
-                const popup = new maplibregl.Popup({ focusAfterOpen: false, offset: 25 }).setHTML(popupHtml);
-                m.setPopup(popup);
-                vmBindPopupA11y(m, popup, el);
-            }
-            m.addTo(map);
-        });
-    });
-
+    const labelFilter = ['all', ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+        ['any', ['==', ['get', 'vm_label'], true], ['==', ['get', 'vm_label'], 1], ['==', ['get', 'vm_label'], '1']]];
     map.addLayer({
-        id: id + '-labels-bg',
-        type: 'circle',
-        source: id,
-        filter: ['all', ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false], ['any', ['==', ['get', 'vm_label'], true], ['==', ['get', 'vm_label'], 1], ['==', ['get', 'vm_label'], '1']], ['==', ['get', 'label_kind'], 'region']],
+        id: id + '-labels-bg', type: 'circle', source: id,
+        filter: [...labelFilter, ['==', ['get', 'label_kind'], 'region']],
         paint: {
             'circle-radius': 16,
             'circle-color': ['coalesce', ['get', 'label_bg'], '#111827'],
             'circle-opacity': 0.92,
         },
     });
-
     map.addLayer({
-        id: id + '-labels',
-        type: 'symbol',
-        source: id,
-        filter: ['all', ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false], ['any', ['==', ['get', 'vm_label'], true], ['==', ['get', 'vm_label'], 1], ['==', ['get', 'vm_label'], '1']]],
+        id: id + '-labels', type: 'symbol', source: id,
+        filter: labelFilter,
         layout: {
             'text-field': ['coalesce', ['get', 'label'], ['get', 'name'], ''],
             'text-size': ['case', ['==', ['get', 'label_kind'], 'region'], 13, 11],
@@ -4612,41 +5261,18 @@ function vmRenderGeoJson(el, map, data) {
             'text-halo-blur': 0.4,
         },
     });
-
-    // Auto-Bounds: Karte auf alle GeoJSON-Features ausrichten (wenn kein fit-bounds="false")
-    if (firstRender && el.getAttribute('fit-bounds') !== 'false') {
-        try {
-            const coords = [];
-            data.features.forEach(f => {
-                const g = f.geometry;
-                if (!g) return;
-                const flat = (arr) => {
-                    if (typeof arr[0] === 'number') { coords.push(arr); return; }
-                    arr.forEach(flat);
-                };
-                if (g.type === 'Point') coords.push(g.coordinates);
-                else if (g.coordinates) flat(g.coordinates);
-            });
-            if (coords.length > 0) {
-                const first = [coords[0][0], coords[0][1]];
-                const bounds = coords.reduce(
-                    (b, c) => b.extend([c[0], c[1]]),
-                    new maplibregl.LngLatBounds(first, first)
-                );
-                // Nur wenn kein markers-Attribut sitzt (sonst vmFitMarkerBounds kümmert sich)
-                if (!el.getAttribute('markers')) {
-                    vmFitBounds(map, bounds, { padding: 50, maxZoom: 16, duration: 500 });
-                }
-            }
-        } catch (_) { /* Bounds-Fehler ignorieren */ }
+    // the marker layers stay on top
+    if (map.getLayer('vm-markers-pin')) {
+        [id + '-fill', id + '-fill-outline', id + '-line', id + '-labels-bg', id + '-labels']
+            .forEach((l) => map.moveLayer(l, map.getLayer('vm-markers-spider') ? 'vm-markers-spider' : 'vm-markers-pin'));
     }
 
-    // Klick-Popups für Linien + Flächen (Punkte nutzen Marker-Popup)
-    const clickLayers = [id + '-line', id + '-fill'];
-    if (firstRender) clickLayers.forEach(layer => {
+    [id + '-line', id + '-fill'].forEach((layer) => {
         map.on('click', layer, (e) => {
             const props = e.features[0].properties || {};
-            const content = vmGeoJsonPopupHtml(props, popupProp, false);
+            const content = cfg.map && cfg.map.popup !== undefined
+                ? vmRenderTemplate(cfg.map.popup, props, true)
+                : vmGeoJsonPopupHtml(props, cfg.popup, false);
             if (!content) return;
             const featurePopup = new maplibregl.Popup({ focusAfterOpen: false })
                 .setLngLat(e.lngLat)
@@ -4657,6 +5283,79 @@ function vmRenderGeoJson(el, map, data) {
         map.on('mouseenter', layer, () => map.getCanvasContainer().classList.add('vm-pointer'));
         map.on('mouseleave', layer, () => map.getCanvasContainer().classList.remove('vm-pointer'));
     });
+}
+
+/** Fit the view to all GeoJSON features and markers (once after the first load) */
+function vmFitGeoBounds(el, map) {
+    const coords = [];
+    const walk = (arr) => {
+        if (!Array.isArray(arr)) return;
+        if (typeof arr[0] === 'number') { coords.push(arr); return; }
+        arr.forEach(walk);
+    };
+    (el._vmGeoSources || []).forEach((src) => {
+        const d = src.data;
+        const features = d && d.type === 'FeatureCollection' ? d.features || [] : d && d.type === 'Feature' ? [d] : [];
+        features.forEach((f) => { if (f && f.geometry) walk(f.geometry.coordinates); });
+    });
+    if (el._vmMarkers) el._vmMarkers.visible.forEach((m) => coords.push([m.lng, m.lat]));
+    if (!coords.length) return;
+    try {
+        const first = [coords[0][0], coords[0][1]];
+        const bounds = coords.reduce((b, c) => b.extend([c[0], c[1]]), new maplibregl.LngLatBounds(first, first));
+        vmFitBounds(map, bounds, { padding: 50, maxZoom: 16, duration: 500 });
+    } catch (_) { /* invalid coordinates */ }
+}
+
+/** Reload sources with refresh (seconds, min. 5) – paused while the tab is hidden, caught up when it shows again */
+function vmStartGeoRefresh(el, map) {
+    const sources = (el._vmGeoSources || []).filter((s) => s.cfg.url && s.cfg.refresh > 0);
+    if (!sources.length) return;
+    const reload = async (src) => {
+        src.due = false;
+        const changed = await vmFetchGeoSource(src, true);
+        if (!changed || el._vmMap !== map || !el._vmGeoSources) return;
+        vmApplyGeoSource(el, map, src);
+        // markers: not while a popup, a spider or a focused marker is open – done when it closes
+        if (vmMarkersBusy(el)) { if (el._vmMarkers) el._vmMarkers.deferred = true; return; }
+        vmAddMarkers(el, map);
+    };
+    sources.forEach((src) => {
+        src.timer = setInterval(() => {
+            if (document.hidden) { src.due = true; return; }
+            reload(src);
+        }, Math.max(5, src.cfg.refresh) * 1000);
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden || !el._vmGeoSources) return;
+        el._vmGeoSources.forEach((src) => { if (src.due) reload(src); });
+    }, { signal: vmSignal(el) });
+}
+
+/** Remove all GeoJSON sources, layers and timers (attribute change, destroy) */
+function vmClearGeoJson(el, map) {
+    const sources = el._vmGeoSources || [];
+    el._vmGeoSources = null;
+    el._vmGeoGen = (el._vmGeoGen || 0) + 1;
+    sources.forEach((src) => {
+        if (src.timer) clearInterval(src.timer);
+        if (!map) return;
+        try {
+            ['-labels', '-labels-bg', '-line', '-fill-outline', '-fill'].forEach((s) => { if (map.getLayer(src.id + s)) map.removeLayer(src.id + s); });
+            if (map.getSource(src.id)) map.removeSource(src.id);
+        } catch (_) { /* map removed */ }
+    });
+}
+
+/** GeoJSON attributes changed: load everything again */
+function vmReloadGeoJson(el) {
+    const map = el._vmMap;
+    if (!map || !el.classList.contains('vm-map-ready')) return;
+    clearTimeout(el._vmGeoTimer);
+    el._vmGeoTimer = setTimeout(() => {
+        vmClearGeoJson(el, map);
+        vmLoadGeoJson(el, map).then(() => { if (el._vmMarkers) vmQueueMarkerRefresh(el); });
+    }, 0);
 }
 
 /* ---------- MapLibre GL Controls ---------- */
@@ -4889,7 +5588,11 @@ function vmSweepDetachedMaps() {
 
 /** Karte und alles Drumherum lösen (Element aus dem DOM, PJAX-Wechsel) */
 function vmDestroyMap(el) {
+    vmClearGeoJson(el, null);
+    clearTimeout(el._vmMarkerTimer);
+    clearTimeout(el._vmGeoTimer);
     if (el._vmMap) { try { el._vmMap.remove(); } catch (_) { /* schon weg */ } }
+    if (el._vmLegend) { el._vmLegend.remove(); el._vmLegend = null; }
     if (el._vmResizeObs) { el._vmResizeObs.disconnect(); el._vmResizeObs = null; }
     if (el._vmObserver) { el._vmObserver.disconnect(); el._vmObserver = null; }
     if (el._vmAbort) { el._vmAbort.abort(); el._vmAbort = null; }
@@ -4899,6 +5602,28 @@ function vmDestroyMap(el) {
         el.classList.remove('vm-fs-pseudo');
         document.documentElement.classList.remove('vm-fs-lock');
     }
+}
+
+/**
+ * Build a map again from its current attributes (e.g. after many attribute changes in an editor): destroys the map,
+ * removes the generated DOM, resets the internal state and initializes the element anew. Fallback content stays.
+ */
+function vmRebuild(el) {
+    if (!el) return;
+    vmDestroyMap(el);
+    if (el._vmFallback) {
+        [...el._vmFallback.childNodes].forEach((n) => el.insertBefore(n, el._vmFallback));
+        el._vmFallback.remove();
+    }
+    // generated children (map pane, panels, widgets, info window, badges); author content was moved to vm-fallback
+    [...el.children].forEach((c) => {
+        if (c.classList.contains('mapinfo')) return;
+        if ([...c.classList].some((k) => k.startsWith('vm-') || k.startsWith('maplibregl'))) c.remove();
+    });
+    const keep = new Set(['_vmApiAttached', '_vmInlineInfoRead']);
+    Object.keys(el).forEach((k) => { if (k.startsWith('_vm') && !keep.has(k)) delete el[k]; });
+    [...el.classList].forEach((k) => { if (k.startsWith('vm-')) el.classList.remove(k); });
+    initVectorMap(el);
 }
 
 /* ---------- Custom Element ---------- */
@@ -4935,6 +5660,9 @@ const VM_PUBLIC = {
     vmWrapAnyGetWithCoalesce,
     vmFixExtrusionLayers,
     vmDestroyMap,
+    rebuild: vmRebuild,
+    pinIcons: Object.keys(VM_PIN_ICONS),
+    pinShapes: Object.keys(VM_PIN_SHAPES),
     VM_BUILT_IN_THEMES,
     VM_OFM_STYLES,
     VM_EXTRA_STYLES,
