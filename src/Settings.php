@@ -2,6 +2,8 @@
 
 namespace Klxm\Maps;
 
+use Klxm\Maps\Cache\WarmArea;
+
 use function array_key_exists;
 use function in_array;
 use function is_array;
@@ -25,6 +27,9 @@ final class Settings
         'language' => '',
         'proxy_extra_domains' => [],
         'cache_ttl' => 30,
+        'cache_max_age' => 60,
+        'cache_max_size' => 0,
+        'cache_warm_areas' => [],
     ];
 
     /** Map styles (key → label key of the lang files); custom themes are valid as style too */
@@ -73,6 +78,15 @@ final class Settings
         }
         if (array_key_exists('cache_ttl', $settings) && is_numeric($settings['cache_ttl'])) {
             $clean['cache_ttl'] = max(1, min(365, (int) $settings['cache_ttl']));
+        }
+        if (array_key_exists('cache_max_age', $settings) && is_numeric($settings['cache_max_age'])) {
+            $clean['cache_max_age'] = max(1, min(3650, (int) $settings['cache_max_age']));
+        }
+        if (array_key_exists('cache_max_size', $settings) && is_numeric($settings['cache_max_size'])) {
+            $clean['cache_max_size'] = max(0, min(1_000_000, (int) $settings['cache_max_size']));
+        }
+        if (array_key_exists('cache_warm_areas', $settings) && is_array($settings['cache_warm_areas'])) {
+            $clean['cache_warm_areas'] = WarmArea::cleanList($settings['cache_warm_areas']);
         }
 
         return $clean;

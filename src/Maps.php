@@ -3,6 +3,7 @@
 namespace Klxm\Maps;
 
 use Klxm\Maps\Profile\Profiles;
+use Klxm\Maps\Source\Sources;
 use Redaxo\Core\Core;
 use Redaxo\Core\Filesystem\Url;
 use Redaxo\Core\Translation\I18n;
@@ -40,15 +41,17 @@ final class Maps
     /**
      * `<vectormap …>` element. Attribute values are escaped; true → bare attribute, false/null → omitted,
      * arrays → JSON (e.g. markers). $inner is HTML (e.g. an info window) and inserted as is.
-     * 'profile' => 'stores' starts from a map profile, the other attributes win.
+     * 'profile' => 'stores' starts from a map profile, the other attributes win; 'source' => 'stores' adds the
+     * places of a source (#[AsMapsSource]).
      *
      * @param array<string, scalar|array<mixed>|null> $attributes
      */
     public static function tag(array $attributes, string $inner = ''): string
     {
         self::needAssets();
+        $attributes = isset($attributes['profile']) ? Profiles::expand($attributes) : $attributes;
 
-        return self::element('vectormap', isset($attributes['profile']) ? Profiles::expand($attributes) : $attributes, $inner);
+        return self::element('vectormap', array_key_exists('source', $attributes) ? Sources::expandAttributes($attributes) : $attributes, $inner);
     }
 
     /** Fluent builder: Maps::map()->center(51.43, 6.77)->zoom(13)->marker(…)->render() */
@@ -334,6 +337,9 @@ final class Maps
         }
         if (str_contains($html, 'profile')) {
             $html = Profiles::expandHtml($html);
+        }
+        if (str_contains($html, 'source')) {
+            $html = Sources::expandHtml($html);
         }
         if (self::$written || (!self::$needed && !MapsAddon::instance()->setting('load_frontend'))) {
             return $html;

@@ -63,6 +63,7 @@ Die Skripte werden nur auf Seiten geladen, die eine Karte oder einen Picker enth
 - [Attribute](#attribute)
 - [Marker, Symbole, viele Orte](#marker-symbole-viele-orte)
 - [Externes GeoJSON](#externes-geojson)
+- [Orte aus Datensätzen (Datenquellen)](#orte-aus-datensätzen-datenquellen)
 - [Theme aus Website-Farben](#theme-aus-website-farben)
 - [Dunkler Modus und Barrierefreiheit](#dunkler-modus-und-barrierefreiheit)
 - [Profile](#profile)
@@ -180,6 +181,7 @@ Alle Attribute gelten für `<vectormap>` und `<vector-map>`. Werte mit JSON in e
 | `geojson` | URL oder JSON, siehe [Externes GeoJSON](#externes-geojson) |
 | `geojson-color`, `geojson-opacity`, `geojson-popup` | Farbe, Deckkraft, Eigenschaft fürs Popup |
 | `geojson-map`, `geojson-filter`, `geojson-refresh`, `geojson-sources` | Zuordnung, Filter, Aktualisierung, mehrere Quellen |
+| `source` | Datenquelle(n), kommagetrennt – siehe [Orte aus Datensätzen](#orte-aus-datensätzen-datenquellen) |
 | `nearby` | Overpass-Filter `key=value`, mehrere mit `\|` |
 | `nearby-radius`, `nearby-label`, `nearby-locate` | Radius in m, Ersatzname, Standort als Mitte |
 
@@ -245,6 +247,57 @@ als einzelne HTML-Elemente).
 - `geojson-refresh`: Sekunden (mind. 5), pausiert bei verdecktem Tab und solange ein Popup offen ist.
 - Punkte werden Marker (Gruppierung, Legende, Liste); Flächen und Linien bleiben Kartenebenen.
 - Mehrere Quellen: `geojson-sources='[{"url":"…","map":{…},"filter":{…},"marker":{"category":"shop"}},{"data":{…}}]'`.
+
+## Orte aus Datensätzen (Datenquellen)
+
+Marker direkt aus einer Tabelle, z. B. Filialen, Termine oder Mitglieder aus YForm. Eine **Datenquelle** legt fest,
+welche Tabelle gelesen wird und welche Felder Titel, Text, Bild, Link und Kategorie sind. Die Karte lädt die Orte
+als GeoJSON vom eigenen Server (`index.php?rex-api-call=maps_source&name=…`, ETag/304).
+
+```html
+<vectormap source="stores" cluster legend marker-list
+    categories='{"shop":{"label":"Läden","icon":"shop"},"cafe":{"label":"Cafés","icon":"cafe"}}'></vectormap>
+```
+
+```php
+echo Maps::map()->source('stores')->cluster()->markerList()->render();
+echo Maps::tag(['source' => 'stores,events', 'cluster' => true]);   // mehrere Quellen
+// im Profil: $p->source('stores')->cluster()->legend();
+```
+
+Im Modul „Karte“ unter *Orte aus Datenquelle* wählbar; ohne eigenen Ort passt sich die Karte den Orten an.
+
+**Datenquelle im Code** (gewinnt über das Backend, jede Tabelle außer Benutzer/Konfiguration des Cores):
+
+```php
+use Klxm\Maps\AsMapsSource;
+use Klxm\Maps\MapsSource;
+use Klxm\Maps\MapsSourceBuilder;
+
+#[AsMapsSource('stores', label: 'Filialen')]
+final class StoreSource implements MapsSource
+{
+    public function configure(MapsSourceBuilder $s): void
+    {
+        $s->table('rex_store')
+            ->location('position')                // Feld „Breite,Länge“ (YForm-Feld von Maps) – oder ->latLng('lat', 'lng')
+            ->title('name')
+            ->description('teaser')               // Klartext, höchstens 300 Zeichen
+            ->image('image', 'rex_media_small')   // Medienfeld (erste Datei) + Media-Manager-Typ
+            ->linkPattern('/filialen/{id}/')      // oder ->link('website') / ->linkArticle('article_id')
+            ->category('type')                    // Schlüssel für categories (Farben, Symbole, Legende)
+            ->online('status')                    // nur status = 1; allgemein ->where('stock', '>', 0)
+            ->orderBy('name')->limit(2000);       // höchstens 5000
+    }
+}
+```
+
+**Datenquelle im Backend:** Seite *Datenquellen* (nur Admins) – YForm-Tabelle wählen, „Felder laden“, Felder zuordnen,
+optional „Nur online“ (Feld + Wert). Ohne YForm gibt es dort keine Tabellen; Datenquellen aus dem Code gehen immer.
+
+**Sicherheit:** Die Anfrage nennt nur den Namen der Quelle – nie Tabelle oder Felder. Ausgegeben werden nur die
+zugeordneten Felder, alles als Text maskiert (das Popup baut der Server aus maskierten Teilen). Links nur `http(s)` oder
+Pfade der eigenen Website. Tabellen mit Zugangsdaten des Cores (`rex_user*`, `rex_config` …) sind gesperrt.
 
 ## Theme aus Website-Farben
 
@@ -494,6 +547,7 @@ Der Browser spricht nur mit dem eigenen Server. Endpunkte (ApiFunctions):
 | `maps_regions` | Regionen als GeoJSON |
 | `maps_geocode` | Adresssuche des Pickers (nur angemeldet) |
 | `maps_profile` | Profil als JSON (für per JS erzeugte Karten) |
+| `maps_source` | Orte einer Datenquelle als GeoJSON |
 
 Aufruf: `index.php?rex-api-call=maps_proxy&target_url=…`. Die Adressen kommen aus `Maps::assets()` (Basis der
 Website, nicht `origin + '/'`), funktionieren also auch in Unterordnern.
@@ -503,6 +557,28 @@ Browser (`immutable`, keine Rückfrage). Stile und TileJSON höchstens einen Tag
 gehen gzip-komprimiert hinaus (etwa ein Viertel kleiner). Die TileJSON wird in den Stil eingebettet – eine Runde
 weniger bis zur ersten Kachel. Fällt ein Anbieter aus, gibt der Proxy die alte Fassung aus und fragt 30 Sekunden
 nicht nach.
+
+**Cache verwalten** (Seite *Cache*, nur Admins): Größe und Anzahl der Dateien, „Jetzt aufräumen“, „Cache leeren“.
+Aufräumen löscht Dateien, die länger als `cache_max_age` Tage (Standard 60) nicht erneuert wurden, und – bei
+`cache_max_size` in MB – die ältesten, bis der Cache darunter liegt.
+
+**Vorfüllen:** Für Gebiete (Begrenzung West, Süd, Ost, Nord oder eine Regionengruppe) und Zoomstufen lädt der Server
+Stil und Kacheln vorab über den Proxy – die Karte ist dort sofort schnell, auch wenn der Anbieter ausfällt. Höchstens
+20.000 Kacheln je Gebiet; Kacheln von OpenStreetMap und das Satellitenbild nie (Nutzungsbedingungen). Schon frische
+Kacheln werden übersprungen, ein abgebrochener Lauf setzt beim nächsten fort.
+
+| Cronjob (`console cronjob:run`) | Zeitplan | Aufgabe |
+|---|---|---|
+| `maps_cache_cleanup` | täglich 3:30 | Cache aufräumen (Alter, Höchstgröße, alte Temp-Dateien) |
+| `maps_cache_warm` | sonntags 4:00 | alle Gebiete aus `cache_warm_areas` vorfüllen |
+
+Welche Cronjobs laufen, steuert der Core über `REX_CRONJOBS` (z. B. `all,-maps_cache_warm`).
+
+```bash
+php bin/console maps:cache:stats
+php bin/console maps:cache:clean [--max-age=30] [--max-size=500] [--all]
+php bin/console maps:cache:warm [--bbox=6.62,51.33,6.93,51.56 --min-zoom=10 --max-zoom=14 --style=positron] [--dry-run]
+```
 
 **Positivliste erweitern:** Einstellung „Weitere Proxy-Adressen“ oder Extension Point:
 
@@ -529,13 +605,15 @@ final class Maps extends MapsSettings
 {
     public function settings(): array
     {
-        return ['default_style' => 'positron', 'default_theme' => 'redaxo', 'cache_ttl' => 60];
+        return ['default_style' => 'positron', 'default_theme' => 'redaxo', 'cache_ttl' => 60,
+            'cache_warm_areas' => [['name' => 'Duisburg', 'bbox' => [6.62, 51.33, 6.93, 51.56], 'minzoom' => 10, 'maxzoom' => 14]]];
     }
 }
 ```
 
 Schlüssel: `load_frontend` (bool), `default_style`, `default_theme`, `language`, `proxy_extra_domains` (Liste),
-`cache_ttl` (Tage, 1–365).
+`cache_ttl` (Tage, 1–365), `cache_max_age` (Tage), `cache_max_size` (MB, 0 = keine Grenze), `cache_warm_areas` (Liste:
+`name`, `bbox` [West, Süd, Ost, Nord], `minzoom`, `maxzoom`, `style`).
 
 ## Backend-Seiten
 
@@ -552,7 +630,9 @@ Schlüssel: `load_frontend` (bool), `default_style`, `default_theme`, `language`
 - **Themes:** Theme-Editor mit Live-Vorschau.
 - **Regionen:** Gebiete suchen (OSM-Grenzen), zu Gruppen zusammenfassen, einfärben.
 - **Profile** (Admins): Profil-Baukasten mit Vorschau und PHP-Export.
-- **Einstellungen:** Standards, Proxy-Adressen, Cache leeren.
+- **Datenquellen** (Admins): Orte aus YForm-Tabellen, Quellen aus dem Code ansehen.
+- **Cache** (Admins): Größe, aufräumen, leeren, Gebiete vorfüllen.
+- **Einstellungen:** Standards, Proxy-Adressen, Cache-Dauer.
 
 Recht: `maps[]`.
 
