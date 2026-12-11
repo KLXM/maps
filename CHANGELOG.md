@@ -1,5 +1,18 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Filter und Suche über die Orte: `marker-search` (Suchfeld über Titel, Adresse, Kategorie und Popup-Text),
+  `marker-filter` (Schalter je Kategorie, gleicher Zustand wie die Legende) und `marker-near` („In meiner Nähe“:
+  Standort aus dem Browser ohne Serveranfrage, Liste nach Entfernung sortiert mit Entfernungsangaben). Wirkt auf
+  Marker, Gruppen (Cluster), Legende und Liste zugleich; Ergebnisse werden für Screenreader angesagt.
+- Barrierefreiheit: automatische Textalternative der Orte für Screenreader (Titel, Adresse oder Koordinaten, Link;
+  `text-alternative="visible|off"`), Pfeiltasten sowie Pos1/Ende zwischen den Orten auf der Karte und zwischen
+  aufgefächerten Orten, Live-Region für per Maus geöffnete Popups.
+- Export: `export="png"` speichert die Karte als Bild mit Quellenangabe (`export-position`, `export-filename`).
+  Druckansicht: Die Karte wird als Bild gedruckt, Knöpfe und Suchfelder entfallen, Liste und Quellenangabe bleiben.
+- PHP-Builder: `markerFilter()`, `markerSearch()`, `markerNear()`, `textAlternative()`, `export()`.
+
 ## 1.0.0-beta.5 – 2026-12-11
 
 - Browser-Cache: Proxy und die Endpunkte für Themes, Regionen und Profile antworten auch dann mit „304 Not Modified“, wenn der Webserver beim Komprimieren schwache ETags (`W/"…"`) setzt oder der Browser mehrere ETags schickt. Vergleich nach RFC 9110 wie im REDAXO-Core (redaxo/core#6868).

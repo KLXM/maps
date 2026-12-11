@@ -158,6 +158,11 @@ All attributes apply to `<vectormap>` and `<vector-map>`. Values containing JSON
 | `legend-position` | `below` (default) or a corner of the map |
 | `cluster` | absent = clustering from 50 markers; empty = always; `off` = never; number = from that many markers |
 | `marker-list` | Accessible list of all places below the map |
+| `marker-filter` | Toggle per category (symbol, name, count) above the list; same state as the legend toggles |
+| `marker-search` | Search field: filters markers, clusters and list by title, address, category and popup text (all words, case and accents ignored); `marker-search-placeholder` for an own placeholder |
+| `marker-near` | "Near me" button: location from the browser (no request to a server), sorts the list by distance, shows the distances and the nearest places |
+| `text-alternative` | Text version of the places after the map (title, category, address or coordinates, link): `sr` (default, screen readers only), `visible`, `off`; off without a value when `marker-list` is set |
+| `export` | "Save map as image" button: PNG with attribution; `export-position` (corner), `export-filename` (file name without extension) |
 
 ### Route
 
@@ -223,7 +228,15 @@ Bundled icons are in `assets/icons/pins/` (list: `VectorMaps.pinIcons`).
 **Many places:** From 50 markers, nearby places are clustered into a number; a click zooms in. Places at the same
 address cannot be separated by zooming – they appear as a stack and fan out on click (Esc closes),
 the popup shows all of them. With `marker-list`, a list of all places appears below the map; it can be operated by
-keyboard and screen reader and controls the map. Tested with more than 1000 points (markers are drawn as a map layer,
+keyboard and screen reader and controls the map. `marker-search` (search field), `marker-filter` (toggle per category)
+and `marker-near` (sort by distance) go with it – they act on map, clusters and list at once:
+
+```html
+<vectormap cluster marker-list marker-search marker-filter marker-near export="png" categories='{…}' markers='[…]'>
+</vectormap>
+```
+
+Tested with more than 1000 points (markers are drawn as a map layer,
 not as individual HTML elements).
 
 ## External GeoJSON
@@ -277,6 +290,12 @@ dark counterpart, undo, export/import (including files from vector_maps for REDA
   the dark counterpart of the theme or a derived dark version.
 - Every map is a named region (`aria-label`), zoom by keyboard, popups as a dialog with a name and focus return,
   status of route and nearby search as a live region, list of places as an alternative to the map.
+- Places by keyboard: Tab reaches the places, arrow keys (and Home/End) move between them, Enter opens the popup
+  (focus inside), Esc closes it and returns the focus to the place. Popups opened by mouse are announced in a live
+  region, as are search and filter results.
+- Text alternative: maps with markers automatically get a list of the places for screen readers with title and
+  address or coordinates (`text-alternative="visible"` shows it, `off` switches it off).
+- Printing: the map is printed as an image, buttons and search fields are left out, attribution and list stay.
 - Tested with axe-core (WCAG 2.0–2.2 A/AA) in light and dark mode: website maps, picker and all
   backend pages without violations.
 

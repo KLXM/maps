@@ -158,6 +158,11 @@ Alle Attribute gelten für `<vectormap>` und `<vector-map>`. Werte mit JSON in e
 | `legend-position` | `below` (Standard) oder eine Ecke der Karte |
 | `cluster` | fehlt = Gruppierung ab 50 Markern; leer = immer; `off` = nie; Zahl = ab so vielen Markern |
 | `marker-list` | Zugängliche Liste aller Orte unter der Karte |
+| `marker-filter` | Schalter je Kategorie (Symbol, Name, Anzahl) über der Liste; gleicher Zustand wie die Schalter der Legende |
+| `marker-search` | Suchfeld: filtert Marker, Gruppen und Liste nach Titel, Adresse, Kategorie und Popup-Text (alle Wörter, ohne Rücksicht auf Groß-/Kleinschreibung und Akzente); `marker-search-placeholder` für einen eigenen Platzhalter |
+| `marker-near` | Knopf „In meiner Nähe“: Standort aus dem Browser (keine Anfrage an einen Server), sortiert die Liste nach Entfernung, zeigt die Entfernungen und die nächsten Orte |
+| `text-alternative` | Textfassung der Orte nach der Karte (Titel, Kategorie, Adresse oder Koordinaten, Link): `sr` (Standard, nur für Screenreader), `visible`, `off`; mit `marker-list` ohne Angabe aus |
+| `export` | Knopf „Karte als Bild speichern“: PNG mit Quellenangabe; `export-position` (Ecke), `export-filename` (Dateiname ohne Endung) |
 
 ### Route
 
@@ -223,7 +228,15 @@ Mitgelieferte Symbole liegen unter `assets/icons/pins/` (Liste: `VectorMaps.pinI
 **Viele Orte:** Ab 50 Markern werden nahe Orte zu einer Zahl gruppiert; ein Klick zoomt hinein. Orte an derselben
 Adresse lassen sich nicht auseinanderzoomen – sie erscheinen als Stapel und fächern sich beim Klick auf (Esc schließt),
 das Popup zeigt alle. Mit `marker-list` steht unter der Karte eine Liste aller Orte, die per Tastatur und Screenreader
-bedienbar ist und die Karte steuert. Getestet mit über 1000 Punkten (Marker werden als Kartenebene gezeichnet, nicht
+bedienbar ist und die Karte steuert. Dazu passen `marker-search` (Suchfeld), `marker-filter` (Schalter je Kategorie)
+und `marker-near` (nach Entfernung sortieren) – sie wirken auf Karte, Gruppen und Liste zugleich:
+
+```html
+<vectormap cluster marker-list marker-search marker-filter marker-near export="png" categories='{…}' markers='[…]'>
+</vectormap>
+```
+
+Getestet mit über 1000 Punkten (Marker werden als Kartenebene gezeichnet, nicht
 als einzelne HTML-Elemente).
 
 ## Externes GeoJSON
@@ -277,6 +290,12 @@ dunkles Gegenstück, Rückgängig, Export/Import (auch Dateien aus vector_maps f
   das dunkle Gegenstück des Themes oder eine abgeleitete dunkle Fassung.
 - Jede Karte ist eine benannte Region (`aria-label`), Zoom per Tastatur, Popups als Dialog mit Namen und Rückkehr des
   Fokus, Status der Routen- und Umgebungssuche als Live-Region, Liste der Orte als Alternative zur Karte.
+- Orte per Tastatur: Tab erreicht die Orte, Pfeiltasten (sowie Pos1/Ende) wechseln zwischen ihnen, Enter öffnet das
+  Popup (Fokus darin), Esc schließt es und bringt den Fokus zum Ort zurück. Per Maus geöffnete Popups werden über
+  eine Live-Region angesagt, ebenso Such- und Filterergebnisse.
+- Textalternative: Karten mit Markern bekommen automatisch eine für Screenreader lesbare Liste der Orte mit Titel und
+  Adresse bzw. Koordinaten (`text-alternative="visible"` zeigt sie an, `off` schaltet sie ab).
+- Drucken: Die Karte wird als Bild gedruckt, Knöpfe und Suchfelder entfallen, Quellenangabe und Liste bleiben.
 - Geprüft mit axe-core (WCAG 2.0–2.2 A/AA) im hellen und dunklen Modus: Website-Karten, Picker und alle
   Backend-Seiten ohne Verstöße.
 
