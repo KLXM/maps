@@ -375,9 +375,12 @@ final class Maps
             }
         }
         $path = $addon->getAssetsPath($file);
-        $url = (string) preg_replace('~^(\.\.?/)+~', '', Url::addonAssets('maps', $file));
+        $url = Url::addonAssets('maps', $file);
+        // the core gives a relative path ("../assets/…" in the backend) or, in the frontend, an absolute one
+        // ("/assets/…"); only relative ones get the base path, otherwise "//assets/…" would be read as a host
+        $url = str_starts_with($url, '/') ? $url : self::basePath() . (string) preg_replace('~^(\.\.?/)+~', '', $url);
 
-        return self::basePath() . $url . (is_file($path) ? '?v=' . substr(md5((string) filemtime($path)), 0, 8) : '');
+        return $url . (is_file($path) ? '?v=' . substr(md5((string) filemtime($path)), 0, 8) : '');
     }
 
     /** Path of the frontend root with a trailing slash ("/" or "/subfolder/") */
