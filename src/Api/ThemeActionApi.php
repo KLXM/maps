@@ -43,7 +43,7 @@ final class ThemeActionApi extends ApiFunction
                         $colors[$k] = $v;
                     }
                 }
-                $ok = ThemeManager::saveTheme($name, $colors, Request::post('base_style', 'string', 'liberty'));
+                $ok = ThemeManager::saveTheme($name, $colors, Request::post('base_style', 'string', 'liberty'), Request::post('dark', 'string', ''));
                 JsonResponse::send(['success' => $ok, 'name' => ThemeManager::sanitizeName($name)]);
 
             case 'delete':

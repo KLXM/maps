@@ -20,14 +20,8 @@ final class ThemeManager
         'mono' => 'Mono',
     ];
 
-    /** Allowed colour keys of a theme */
-    public const COLOR_KEYS = [
-        'land', 'water', 'green', 'farmland',
-        'road_major', 'road_minor', 'road_casing', 'rail',
-        'building', 'outline',
-        'label', 'label_halo', 'road_label',
-        'route_line',
-    ];
+    /** Allowed colour keys of a theme (same as Theme::KEYS; boundary and accent are optional, new in maps) */
+    public const COLOR_KEYS = Theme::KEYS;
 
     /** Base styles a theme may build on */
     public const BASE_STYLES = [
@@ -142,13 +136,19 @@ final class ThemeManager
      * Saves a theme after validating name and colours. Every colour key is optional, at least one must be set; only
      * keys of COLOR_KEYS are kept.
      *
+     * $dark names the dark counterpart (a built-in or another custom theme), used by maps in dark mode. When $dark is
+     * null, $colors['dark'] is used (the theme editor posts it with the colours). Unknown names are dropped.
+     *
      * @param array<string, mixed> $colors
      */
-    public static function saveTheme(string $name, array $colors, ?string $baseStyle = null): bool
+    public static function saveTheme(string $name, array $colors, ?string $baseStyle = null, ?string $dark = null): bool
     {
         $name = self::sanitizeName($name);
         if ($name === '') {
             return false;
+        }
+        if (null === $dark && is_string($colors['dark'] ?? null)) {
+            $dark = $colors['dark'];
         }
 
         // only known colour keys; given values must be valid hex colours
@@ -196,10 +196,29 @@ final class ThemeManager
             'colors'     => $validated,
             'created'    => date('Y-m-d H:i:s'),
         ];
+        $darkName = self::validDarkName((string) $dark, $name);
+        if (null !== $darkName) {
+            $data['dark'] = $darkName;
+        }
 
         self::$cache = null;
 
         return File::put(self::getThemesDir() . '/' . $name . '.json', (string) json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * The dark counterpart if it is usable: a built-in theme or an existing custom theme, not the theme itself.
+     */
+    private static function validDarkName(string $dark, string $self): ?string
+    {
+        $dark = self::sanitizeName(trim($dark));
+        if ('' === $dark || $dark === $self) {
+            return null;
+        }
+        if (isset(self::BUILT_IN_THEME_CHOICES[$dark]) || isset(self::getCustomThemes()[$dark])) {
+            return $dark;
+        }
+        return null;
     }
 
     /**
@@ -223,7 +242,8 @@ final class ThemeManager
     }
 
     /**
-     * Import a theme from exported JSON ({name, base_style, colors}); returns the stored name or null.
+     * Import a theme from exported JSON ({name, base_style, colors, dark?}, also files of vector_maps for REDAXO 5);
+     * returns the stored name or null. A dark counterpart that does not exist (yet) is dropped.
      */
     public static function import(string $json, string $nameOverride = ''): ?string
     {
@@ -234,6 +254,8 @@ final class ThemeManager
         $name = '' !== $nameOverride ? $nameOverride : (string) ($imported['name'] ?? '');
         $base = is_string($imported['base_style'] ?? null) ? $imported['base_style'] : '';
 
-        return self::saveTheme($name, $imported['colors'], $base) ? self::sanitizeName($name) : null;
+        $dark = is_string($imported['dark'] ?? null) ? $imported['dark'] : '';
+
+        return self::saveTheme($name, $imported['colors'], $base, $dark) ? self::sanitizeName($name) : null;
     }
 }

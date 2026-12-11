@@ -1,4 +1,7 @@
-/* maps – regions editor (backend page maps/regions): layout only, colours and controls come from the REDAXO core */
+/*
+ maps – regions editor (backend page maps/regions): layout only. Colours come from the core tokens, which follow the
+ backend theme (light-dark()), so the page works in light and dark mode without own colour values.
+ */
 
 .vm-rg-colors {
     display: grid;
@@ -40,6 +43,13 @@
     cursor: pointer;
 }
 
+.vm-rg-swatch:focus-visible,
+.vm-rg-cities:focus-visible,
+.vm-rg-geojson-details > summary:focus-visible {
+    outline: 2px solid var(--rex-color-focus);
+    outline-offset: 2px;
+}
+
 .vm-rg-precision {
     display: flex;
     gap: 8px;
@@ -71,10 +81,26 @@
     margin: 10px 0 0;
 }
 
+.vm-rg-geojson-details {
+    margin-top: 16px;
+}
+
+.vm-rg-geojson-details > summary {
+    width: fit-content;
+    min-height: 24px;
+    border-radius: var(--rex-radius);
+    color: var(--rex-color-link);
+    cursor: pointer;
+}
+
 .vm-rg-geojson {
-    margin-top: 12px;
+    margin-top: 8px;
     font-family: var(--rex-font-mono);
     font-size: var(--rex-font-size-small);
+}
+
+.vm-rg-geojson + p {
+    margin: 4px 0 0;
 }
 
 .vm-rg-placeholder {
@@ -104,8 +130,18 @@
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
-    justify-content: space-between;
     padding: 8px 12px;
+}
+
+.vm-rg-region-title {
+    margin: 0;
+    font-size: var(--rex-font-size);
+    font-weight: 700;
+}
+
+/* the delete button sits at the end of the header */
+.vm-rg-region-header > .rex-button {
+    margin-inline-start: auto;
 }
 
 .vm-rg-fields {
@@ -143,6 +179,16 @@
     margin: 0;
 }
 
+.vm-rg-result-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vm-rg-results .rex-alert {
+    margin: 0;
+}
+
 .vm-rg-results:not(:empty) {
     margin-top: 10px;
     border: 1px solid var(--rex-color-border);
@@ -152,13 +198,15 @@
 
 .vm-rg-result {
     display: flex;
+    margin: 0;
     gap: 10px;
     align-items: flex-start;
     justify-content: space-between;
     padding: 8px 10px;
 }
 
-.vm-rg-result + .vm-rg-result {
+.vm-rg-result + .vm-rg-result,
+.vm-rg-results .rex-alert + * {
     border-top: 1px solid var(--rex-color-border);
 }
 
@@ -170,12 +218,34 @@
     margin-bottom: 0;
 }
 
+/* areas of a region: the table scrolls sideways in narrow columns instead of squeezing its inputs */
+.vm-rg-cities {
+    border-radius: var(--rex-radius);
+}
+
+.vm-rg-cities .rex-table {
+    min-width: 760px;
+}
+
+.vm-rg-cities td:first-child {
+    min-width: 180px;
+}
+
+.vm-rg-cities td .rex-input {
+    min-width: 110px;
+}
+
+.vm-rg-cities select.rex-input {
+    min-width: 120px;
+}
+
 .vm-rg-shrink {
     width: 1%;
 }
 
-.vm-rg-inactive {
-    opacity: 0.65;
+/* inactive areas: muted background instead of opacity, so texts and inputs keep their contrast */
+.vm-rg-inactive > td {
+    background: var(--rex-color-surface-muted);
 }
 
 /* list of groups: usage code with copy button */
@@ -204,26 +274,62 @@
     word-break: break-all;
 }
 
-/* preview map: labels and popups */
+/* preview map: labels, popup and controls on core tokens (readable in light and dark mode) */
 .vm-dom-label {
     padding: 2px 6px;
-    border: 1px solid rgb(17 24 39 / 0.2);
+    border: 1px solid var(--rex-color-border-strong);
     border-radius: 8px;
-    background: rgb(255 255 255 / 0.9);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
-    font: 600 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--rex-color-surface-raised);
+    box-shadow: var(--rex-shadow-xs);
+    color: var(--rex-color-text);
+    font: 600 11px/1.2 var(--rex-font-sans);
     white-space: nowrap;
     pointer-events: none;
-    transform: translate(-50%, -50%);
 }
 
+/* region labels carry their own colours (label_bg / label_color of the data) */
 .vm-dom-label--region {
     padding: 4px 8px;
-    border-color: rgb(255 255 255 / 0.28);
+    border-color: transparent;
     border-radius: 999px;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    box-shadow: var(--rex-shadow-xs);
     font-size: 13px;
     font-weight: 700;
+}
+
+.vm-rg-map .maplibregl-popup-content {
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-surface-raised);
+    box-shadow: var(--rex-shadow-md);
+    color: var(--rex-color-text);
+}
+
+.vm-rg-map .maplibregl-popup-anchor-top .maplibregl-popup-tip {
+    border-bottom-color: var(--rex-color-surface-raised);
+}
+
+.vm-rg-map .maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+    border-top-color: var(--rex-color-surface-raised);
+}
+
+.vm-rg-map .maplibregl-popup-anchor-left .maplibregl-popup-tip {
+    border-right-color: var(--rex-color-surface-raised);
+}
+
+.vm-rg-map .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+    border-left-color: var(--rex-color-surface-raised);
+}
+
+.vm-rg-map .maplibregl-popup-close-button {
+    min-width: 24px;
+    min-height: 24px;
+    color: var(--rex-color-text);
+}
+
+.vm-rg-map .maplibregl-ctrl button:focus-visible,
+.vm-rg-map .maplibregl-canvas:focus-visible {
+    outline: 2px solid var(--rex-color-focus);
+    outline-offset: -2px;
 }
 
 .vm-rg-popup-line {

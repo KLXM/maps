@@ -61,7 +61,9 @@ $jsKeys = ['region', 'region_area', 'region_delete', 'name', 'name_placeholder',
     'city_url_placeholder', 'city_info_placeholder', 'remove', 'no_cities', 'rows_limited', 'show_all', 'no_regions', 'level_country',
     'level_state', 'level_county', 'level_city', 'stat_regions', 'stat_cities', 'preview_paused', 'preview_paused_large', 'preview_enable',
     'preview_geojson_paused', 'preview_truncated', 'loading', 'loading_group', 'load_failed', 'area', 'region_prefix', 'open_link',
-    'too_large', 'boundary_failed', 'no_polygon', 'copied', 'copy_failed'];
+    'too_large', 'boundary_failed', 'no_polygon', 'copied', 'copy_failed', 'for_item', 'col_actions', 'cities_label', 'results_label',
+    'search_none', 'search_too_short', 'boundary_loading', 'boundary_added', 'already_added', 'region_added', 'region_removed',
+    'city_removed', 'loaded'];
 $i18n = [];
 foreach ($jsKeys as $k) {
     $i18n[$k] = I18n::rawMsg('maps_regions_js_' . $k);
@@ -78,16 +80,17 @@ if ($showForm) {
         'regions' => [],
     ];
 
-    $color = static fn (string $id, string $label, string $value, int $opacity): string => '<div class="vm-rg-color">'
-        . '<label class="vm-rg-color-label" for="vm-color-' . $id . '">' . escape($label) . '</label>'
+    // one colour: picker, free text (hex, rgba, hsl) and opacity in percent, grouped under the visible label
+    $color = static fn (string $id, string $label, string $value, int $opacity): string => '<div class="vm-rg-color" role="group" aria-labelledby="vm-color-' . $id . '-label">'
+        . '<label class="vm-rg-color-label" id="vm-color-' . $id . '-label" for="vm-color-' . $id . '">' . escape($label) . '</label>'
         . '<div class="vm-rg-color-controls">'
-        . '<input type="color" class="vm-rg-swatch" id="vm-color-' . $id . '-picker" value="' . escape($value) . '" title="' . Ui::t('maps_regions_js_color_pick') . '">'
-        . '<input type="text" class="rex-input" id="vm-color-' . $id . '" value="' . escape($value) . '">'
-        . '<input type="number" class="rex-input vm-rg-opacity" id="vm-opacity-' . $id . '" min="0" max="100" step="1" value="' . $opacity . '" aria-label="' . Ui::t('maps_regions_opacity') . '">'
-        . '<span class="rex-u-text-muted">%</span>'
+        . '<input type="color" class="vm-rg-swatch" id="vm-color-' . $id . '-picker" value="' . escape($value) . '" aria-label="' . Ui::t('maps_regions_js_for_item', I18n::rawMsg('maps_regions_js_color_pick'), $label) . '">'
+        . '<input type="text" class="rex-input" id="vm-color-' . $id . '" value="' . escape($value) . '" spellcheck="false" autocomplete="off">'
+        . '<input type="number" class="rex-input vm-rg-opacity" id="vm-opacity-' . $id . '" min="0" max="100" step="1" value="' . $opacity . '" aria-label="' . Ui::t('maps_regions_js_for_item', I18n::rawMsg('maps_regions_opacity'), $label) . '">'
+        . '<span class="rex-u-text-muted" aria-hidden="true">%</span>'
         . '</div></div>';
 
-    $group = '<p><a class="rex-button" href="' . Url::currentBackendPage() . '"><i class="rex-icon fa-solid fa-arrow-left"></i> ' . Ui::t('maps_regions_back') . '</a></p>'
+    $group = '<p><a class="rex-button" href="' . Url::currentBackendPage() . '"><i class="rex-icon fa-solid fa-arrow-left" aria-hidden="true"></i> ' . Ui::t('maps_regions_back') . '</a></p>'
         . Ui::field(Ui::t('maps_regions_group_key'), Ui::input('group_key', $currentKey, 'vm-group-key', ['required' => true, 'placeholder' => 'regionen-deutschland', 'pattern' => '[a-z0-9_\-]+']), 'vm-group-key', Ui::t('maps_regions_group_key_note'))
         . Ui::field(Ui::t('maps_regions_group_name'), Ui::input('group_name', $currentName, 'vm-group-name', ['required' => true, 'placeholder' => I18n::rawMsg('maps_regions_group_name_placeholder')]), 'vm-group-name')
         . Ui::field(Ui::t('maps_regions_description'), '<textarea class="rex-input" id="vm-group-description" rows="3" placeholder="' . Ui::t('maps_regions_description_placeholder') . '"></textarea>', 'vm-group-description')
@@ -111,13 +114,20 @@ if ($showForm) {
     ]) . '>'
         . '<div class="rex-grid">'
         . '<div data-span="lg:7"><div id="vm-region-list"></div>'
-        . '<p><button type="button" class="rex-button" id="vm-add-region"><i class="rex-icon fa-solid fa-plus"></i> ' . Ui::t('maps_regions_add_region') . '</button></p></div>'
+        . '<p><button type="button" class="rex-button" id="vm-add-region"><i class="rex-icon fa-solid fa-plus" aria-hidden="true"></i> ' . Ui::t('maps_regions_add_region') . '</button></p></div>'
         . '<div data-span="lg:5"><div class="vm-rg-preview">'
-        . '<div id="vm-builder-map" class="vm-rg-map"></div>'
+        . '<div id="vm-builder-map" class="vm-rg-map" role="region" aria-label="' . Ui::t('maps_regions_preview_label') . '"></div>'
         . '<p class="vm-rg-stats"><span class="rex-badge" id="vm-stat-regions"></span> <span class="rex-badge" id="vm-stat-cities"></span> <span class="rex-badge" id="vm-stat-area"></span></p>'
         . '</div></div>'
         . '</div>'
-        . '<textarea class="rex-input vm-rg-geojson" id="vm-generated-geojson" rows="12" readonly aria-label="GeoJSON"></textarea>'
+        // status messages of the editor for screen readers (search, loading, added/removed)
+        . '<p class="rex-u-visually-hidden" id="vm-rg-status" role="status" aria-live="polite" aria-atomic="true"></p>'
+        . '<details class="vm-rg-geojson-details" id="vm-rg-geojson-details">'
+        . '<summary>' . Ui::t('maps_regions_geojson_summary') . '</summary>'
+        . '<label class="rex-u-visually-hidden" for="vm-generated-geojson">' . Ui::t('maps_regions_geojson_label') . '</label>'
+        . '<textarea class="rex-input vm-rg-geojson" id="vm-generated-geojson" rows="12" readonly spellcheck="false" aria-describedby="vm-rg-geojson-note"></textarea>'
+        . '<p class="rex-u-text-muted rex-u-small" id="vm-rg-geojson-note">' . Ui::t('maps_regions_geojson_note') . '</p>'
+        . '</details>'
         . '</div>';
 
     $title = '' !== $currentKey ? Ui::raw('maps_regions_edit', '' !== $currentName ? $currentName : $currentKey) : Ui::raw('maps_regions_new');
@@ -126,7 +136,7 @@ if ($showForm) {
         . '<input type="hidden" name="payload_json" id="vm-group-payload" value="">'
         . Ui::section($title, $group)
         . Ui::section(Ui::raw('maps_regions_builder'), $builder)
-        . '<p>' . Ui::button('<i class="rex-icon fa-solid fa-floppy-disk"></i> ' . Ui::t('maps_regions_save'), 'primary') . '</p>'
+        . '<p>' . Ui::button('<i class="rex-icon fa-solid fa-floppy-disk" aria-hidden="true"></i> ' . Ui::t('maps_regions_save'), 'primary') . '</p>'
         . '</form>';
 
     return;
@@ -143,7 +153,7 @@ foreach (RegionGroupManager::all() as $group) {
     $usageHtml = '<vectormap center="51.2,7.3" zoom="8" height="520" geojson="' . $geojsonUrl . '"></vectormap>';
     $usagePhp = "<?= \\Klxm\\Maps\\Maps::map()->center(51.2, 7.3)->zoom(8)->height(520)->regions('" . $key . "') ?>";
     $copy = static fn (string $text, string $label): string => '<div class="vm-rg-usage"><code>' . escape($text) . '</code>'
-        . '<button type="button" class="rex-button" data-size="xs" data-maps-copy="' . escape($text) . '" title="' . escape($label) . '" aria-label="' . escape($label) . '"><i class="rex-icon fa-regular fa-copy"></i></button></div>';
+        . '<button type="button" class="rex-button" data-size="xs" data-maps-copy="' . escape($text) . '" title="' . escape($label) . '" aria-label="' . escape($label) . '"><i class="rex-icon fa-regular fa-copy" aria-hidden="true"></i></button></div>';
 
     $rows .= '<tr>'
         . '<td><strong>' . escape($name) . '</strong><br><code>' . escape($key) . '</code></td>'
@@ -151,21 +161,25 @@ foreach (RegionGroupManager::all() as $group) {
         . '<td>' . (int) ($group['city_count'] ?? 0) . '</td>'
         . '<td class="rex-u-nowrap">' . escape(number_format((float) ($group['area_total_km2'] ?? 0), 2, ',', '.')) . ' km²</td>'
         . '<td>' . escape((string) ($group['updated_at'] ?? '')) . '</td>'
-        . '<td class="vm-rg-usage-cell">' . $copy($usageHtml, I18n::rawMsg('maps_regions_copy_html')) . $copy($usagePhp, I18n::rawMsg('maps_regions_copy_php')) . '</td>'
+        . '<td class="vm-rg-usage-cell">' . $copy($usageHtml, Ui::raw('maps_regions_js_for_item', I18n::rawMsg('maps_regions_copy_html'), $name)) . $copy($usagePhp, Ui::raw('maps_regions_js_for_item', I18n::rawMsg('maps_regions_copy_php'), $name)) . '</td>'
         . '<td class="rex-u-nowrap">'
-        . '<a class="rex-button" data-size="xs" href="' . Url::currentBackendPage(['edit' => $key]) . '"><i class="rex-icon fa-solid fa-pen"></i> ' . Ui::t('maps_regions_edit_button') . '</a> '
-        . '<a class="rex-button" data-size="xs" data-variant="danger" href="' . Url::currentBackendPage(['func' => 'delete', 'key' => $key] + $csrf->getUrlParams()) . '" data-confirm="' . Ui::t('maps_regions_delete_confirm', $name) . '"><i class="rex-icon fa-solid fa-trash"></i> ' . Ui::t('maps_regions_delete_button') . '</a>'
+        . '<a class="rex-button" data-size="xs" href="' . Url::currentBackendPage(['edit' => $key]) . '" aria-label="' . Ui::t('maps_regions_js_for_item', I18n::rawMsg('maps_regions_edit_button'), $name) . '"><i class="rex-icon fa-solid fa-pen" aria-hidden="true"></i> ' . Ui::t('maps_regions_edit_button') . '</a> '
+        . '<a class="rex-button" data-size="xs" data-variant="danger" href="' . Url::currentBackendPage(['func' => 'delete', 'key' => $key] + $csrf->getUrlParams()) . '" data-confirm="' . Ui::t('maps_regions_delete_confirm', $name) . '" aria-label="' . Ui::t('maps_regions_js_for_item', I18n::rawMsg('maps_regions_delete_button'), $name) . '"><i class="rex-icon fa-solid fa-trash" aria-hidden="true"></i> ' . Ui::t('maps_regions_delete_button') . '</a>'
         . '</td></tr>';
 }
 if ('' === $rows) {
     $rows = '<tr><td colspan="7" class="rex-u-text-muted">' . Ui::t('maps_regions_empty') . '</td></tr>';
 }
 
-$list = '<p><a class="rex-button" data-variant="primary" href="' . Url::currentBackendPage(['add' => 1]) . '"><i class="rex-icon fa-solid fa-plus"></i> ' . Ui::t('maps_regions_new') . '</a></p>'
+$list = '<p><a class="rex-button" data-variant="primary" href="' . Url::currentBackendPage(['add' => 1]) . '"><i class="rex-icon fa-solid fa-plus" aria-hidden="true"></i> ' . Ui::t('maps_regions_new') . '</a></p>'
     . '<div class="vm-rg-table-wrap"><table class="rex-table" data-hover>'
-    . '<thead><tr><th>' . Ui::t('maps_regions_col_group') . '</th><th>' . Ui::t('maps_regions_col_regions') . '</th><th>' . Ui::t('maps_regions_col_cities') . '</th><th>'
-    . Ui::t('maps_regions_col_area') . '</th><th>' . Ui::t('maps_regions_col_updated') . '</th><th>' . Ui::t('maps_regions_col_usage') . '</th><th>' . Ui::t('maps_regions_col_actions') . '</th></tr></thead>'
+    . '<thead><tr><th scope="col">' . Ui::t('maps_regions_col_group') . '</th><th scope="col">' . Ui::t('maps_regions_col_regions') . '</th><th scope="col">' . Ui::t('maps_regions_col_cities') . '</th><th scope="col">'
+    . Ui::t('maps_regions_col_area') . '</th><th scope="col">' . Ui::t('maps_regions_col_updated') . '</th><th scope="col">' . Ui::t('maps_regions_col_usage') . '</th><th scope="col">' . Ui::t('maps_regions_col_actions') . '</th></tr></thead>'
     . '<tbody>' . $rows . '</tbody></table></div>'
+    // feedback of the copy buttons for screen readers
+    . '<p class="rex-u-visually-hidden" id="vm-rg-copy-status" role="status" aria-live="polite"' . Ui::attrs([
+        'data-i18n' => (string) json_encode(['copied' => I18n::rawMsg('maps_regions_js_copied'), 'copy_failed' => I18n::rawMsg('maps_regions_js_copy_failed')], JSON_UNESCAPED_UNICODE),
+    ]) . '></p>'
     . Message::info(Ui::t('maps_regions_hint'));
 
 echo Ui::section(Ui::raw('maps_regions_groups'), $list);

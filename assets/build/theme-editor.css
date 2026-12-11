@@ -37,10 +37,55 @@
     cursor: pointer;
 }
 
+.vm-te-color-row input[type="color"]:disabled,
+.vm-te-color-row input[type="color"]:disabled + label {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+/* colour groups: core fieldset/legend, a bit tighter in the narrow column */
+.vm-te-group {
+    margin-top: var(--rex-gutter, 20px);
+}
+
+.vm-te-group legend {
+    margin-bottom: 10px;
+    font-size: var(--rex-font-size, 1rem);
+}
+
 .vm-te-outlines {
+    margin: 4px 0 8px;
+}
+
+.vm-te-contrast {
     margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--rex-color-border);
+    padding: 8px 10px;
+    border: 1px solid var(--rex-color-border);
+    border-radius: var(--rex-radius);
+    background: var(--rex-color-surface-muted);
+}
+
+.vm-te-contrast-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 4px;
+}
+
+.vm-te-contrast-row > span:first-child {
+    flex: 1 1 auto;
+}
+
+.vm-te-contrast .rex-field-note {
+    margin: 4px 0 0;
+}
+
+.vm-te-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: var(--rex-gutter, 20px);
 }
 
 .vm-te-halo {
@@ -59,13 +104,34 @@
     font-weight: 600;
 }
 
+/* the preview stays in view while the colour groups scroll by */
+@media (min-width: 992px) {
+    .vm-te-preview {
+        position: sticky;
+        top: var(--rex-gutter, 20px);
+    }
+}
+
 .vm-te-preview-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 6px;
+}
+
+.vm-te-preview-head .vm-te-heading {
+    margin: 0;
+}
+
+.vm-te-preview-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#vm-te-preview-status {
+    margin: 6px 0;
 }
 
 .vm-te-preview-map {

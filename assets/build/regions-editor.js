@@ -720,7 +720,6 @@
         var map = null;
         var popup = null;
         var sourceId = 'vm-group-preview-source';
-        var syncQueued = false;
         var syncOptions = { fit: false, persistPayload: false };
         var fitBoundsToken = 0;
         var mapEnabled = false;
@@ -728,7 +727,39 @@
         var labelMarkers = [];
         var mapContainer = $('#vm-builder-map');
         var latestPreviewGeojson = { type: 'FeatureCollection', features: [] };
+        var latestPreviewTruncated = 0;
         var dataLoadedFromApi = false;
+        var statusNode = $('#vm-rg-status', root);
+        var geojsonDetails = $('#vm-rg-geojson-details');
+        var syncTimer = 0;
+        var mapDark = false;
+
+        // screen reader status (live region); emptied first so the same message is announced again
+        function announce(message) {
+            if (!statusNode) {
+                return;
+            }
+            statusNode.textContent = '';
+            window.setTimeout(function () {
+                statusNode.textContent = String(message || '');
+            }, 60);
+        }
+
+        // focus an element of the region list after it was rendered again
+        function focusSoon(selector) {
+            window.requestAnimationFrame(function () {
+                var el = selector ? document.querySelector(selector) : null;
+                if (el && typeof el.focus === 'function') {
+                    el.focus();
+                }
+            });
+        }
+
+        function regionTitle(region) {
+            var index = state.regions.indexOf(region);
+            var name = String(region.name || '').trim();
+            return name || T('region', index + 1);
+        }
 
         if (groupDescription) {
             groupDescription.value = state.description || '';
@@ -791,7 +822,7 @@
                             if (pair.picker && /^#[0-9a-fA-F]{6}$/.test(valid)) {
                                 pair.picker.value = valid;
                             }
-                            queueSync();
+                            queueSync({ typing: true });
                         }
                     });
                 }
@@ -802,7 +833,7 @@
                         if (pair.text) {
                             pair.text.value = pair.picker.value;
                         }
-                        queueSync();
+                        queueSync({ typing: true });
                     });
                 }
             });
@@ -821,7 +852,7 @@
                             if (pair.picker && /^#[0-9a-fA-F]{6}$/.test(valid)) {
                                 pair.picker.value = valid;
                             }
-                            queueSync();
+                            queueSync({ typing: true });
                         }
                     });
                 }
@@ -832,7 +863,7 @@
                         if (pair.text) {
                             pair.text.value = pair.picker.value;
                         }
-                        queueSync();
+                        queueSync({ typing: true });
                     });
                 }
 
@@ -840,7 +871,7 @@
                 if (opacityField) {
                     opacityField.addEventListener('input', function () {
                         state.colors.levels_opacity[level] = clampOpacity(Number(opacityField.value) / 100, state.colors.levels_opacity[level]);
-                        queueSync();
+                        queueSync({ typing: true });
                     });
                 }
             });
@@ -848,14 +879,14 @@
             if (colorControls.activeOpacity) {
                 colorControls.activeOpacity.addEventListener('input', function () {
                     state.colors.active_opacity = clampOpacity(Number(colorControls.activeOpacity.value) / 100, state.colors.active_opacity);
-                    queueSync();
+                    queueSync({ typing: true });
                 });
             }
 
             if (colorControls.inactiveOpacity) {
                 colorControls.inactiveOpacity.addEventListener('input', function () {
                     state.colors.inactive_opacity = clampOpacity(Number(colorControls.inactiveOpacity.value) / 100, state.colors.inactive_opacity);
-                    queueSync();
+                    queueSync({ typing: true });
                 });
             }
         }
@@ -912,8 +943,80 @@
                 + '</div>';
         }
 
+        function isDarkPage() {
+            if (window.VectorMaps && typeof window.VectorMaps.isDarkPage === 'function') {
+                return !!window.VectorMaps.isDarkPage();
+            }
+            return document.body.classList.contains('rex-theme-dark');
+        }
+
         function mapStyleUrl() {
-            return buildProxyUrl(proxyBase, 'https://tiles.openfreemap.org/styles/liberty');
+            mapDark = isDarkPage();
+            return buildProxyUrl(proxyBase, 'https://tiles.openfreemap.org/styles/' + (mapDark ? 'dark' : 'liberty'));
+        }
+
+        // overlay of the preview: added again after every style change (light/dark)
+        function addOverlay() {
+            if (!map || map.getSource(sourceId)) {
+                return;
+            }
+
+            map.addSource(sourceId, {
+                type: 'geojson',
+                data: latestPreviewGeojson,
+            });
+
+            map.addLayer({
+                id: 'vm-region-fill',
+                type: 'fill',
+                source: sourceId,
+                filter: ['==', ['get', 'level'], 'region'],
+                paint: {
+                    'fill-color': ['coalesce', ['get', 'fill'], '#2f855a'],
+                    'fill-opacity': ['coalesce', ['get', 'fill_opacity'], 0.18],
+                },
+            });
+
+            map.addLayer({
+                id: 'vm-region-line',
+                type: 'line',
+                source: sourceId,
+                filter: ['==', ['get', 'level'], 'region'],
+                paint: {
+                    'line-color': ['coalesce', ['get', 'fill'], '#1f5f43'],
+                    'line-width': 2,
+                },
+            });
+
+            map.addLayer({
+                id: 'vm-city-fill',
+                type: 'fill',
+                source: sourceId,
+                filter: ['==', ['get', 'level'], 'city'],
+                paint: {
+                    'fill-color': ['coalesce', ['get', 'fill'], '#2f855a'],
+                    'fill-opacity': ['coalesce', ['get', 'fill_opacity'], 0.42],
+                },
+            });
+
+            // boundaries between areas: light lines on the light map, dark lines on the dark map
+            map.addLayer({
+                id: 'vm-city-line',
+                type: 'line',
+                source: sourceId,
+                filter: ['==', ['get', 'level'], 'city'],
+                paint: {
+                    'line-color': mapDark ? '#0c0a08' : '#ffffff',
+                    'line-width': 1,
+                },
+            });
+        }
+
+        function onThemeChange() {
+            if (!map || isDarkPage() === mapDark) {
+                return;
+            }
+            map.setStyle(mapStyleUrl());
         }
 
         function initMap() {
@@ -957,87 +1060,17 @@
 
             map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
+            map.on('style.load', function () {
+                addOverlay();
+                if (mapReady) {
+                    updatePreview(latestPreviewGeojson, false);
+                }
+            });
+
+            document.body.addEventListener('rex:theme.change', onThemeChange);
+
             map.on('load', function () {
-                map.addSource(sourceId, {
-                    type: 'geojson',
-                    data: { type: 'FeatureCollection', features: [] },
-                });
-
-                map.addLayer({
-                    id: 'vm-region-fill',
-                    type: 'fill',
-                    source: sourceId,
-                    filter: ['==', ['get', 'level'], 'region'],
-                    paint: {
-                        'fill-color': ['coalesce', ['get', 'fill'], '#2f855a'],
-                        'fill-opacity': ['coalesce', ['get', 'fill_opacity'], 0.18],
-                    },
-                });
-
-                map.addLayer({
-                    id: 'vm-region-line',
-                    type: 'line',
-                    source: sourceId,
-                    filter: ['==', ['get', 'level'], 'region'],
-                    paint: {
-                        'line-color': ['coalesce', ['get', 'fill'], '#1f5f43'],
-                        'line-width': 2,
-                    },
-                });
-
-                map.addLayer({
-                    id: 'vm-city-fill',
-                    type: 'fill',
-                    source: sourceId,
-                    filter: ['==', ['get', 'level'], 'city'],
-                    paint: {
-                        'fill-color': ['coalesce', ['get', 'fill'], '#2f855a'],
-                        'fill-opacity': ['coalesce', ['get', 'fill_opacity'], 0.42],
-                    },
-                });
-
-                map.addLayer({
-                    id: 'vm-city-line',
-                    type: 'line',
-                    source: sourceId,
-                    filter: ['==', ['get', 'level'], 'city'],
-                    paint: {
-                        'line-color': '#ffffff',
-                        'line-width': 1,
-                    },
-                });
-
-                map.addLayer({
-                    id: 'vm-label-region-bg',
-                    type: 'circle',
-                    source: sourceId,
-                    filter: ['all', ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false], ['==', ['get', 'vm_label'], true], ['==', ['get', 'label_kind'], 'region']],
-                    paint: {
-                        'circle-radius': 16,
-                        'circle-color': ['coalesce', ['get', 'label_bg'], '#111827'],
-                        'circle-opacity': 0.92,
-                    },
-                });
-
-                map.addLayer({
-                    id: 'vm-labels',
-                    type: 'symbol',
-                    source: sourceId,
-                    filter: ['all', ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false], ['==', ['get', 'vm_label'], true]],
-                    layout: {
-                        'text-field': ['coalesce', ['get', 'label'], ['get', 'name'], ''],
-                        'text-size': ['case', ['==', ['get', 'label_kind'], 'region'], 13, 11],
-                        'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
-                        'text-allow-overlap': true,
-                        'text-ignore-placement': true,
-                    },
-                    paint: {
-                        'text-color': ['coalesce', ['get', 'label_color'], '#111827'],
-                        'text-halo-color': '#ffffff',
-                        'text-halo-width': ['case', ['==', ['get', 'label_kind'], 'region'], 0.2, 1.2],
-                        'text-halo-blur': 0.4,
-                    },
-                });
+                addOverlay();
 
                 var clickHandler = function (event) {
                     var features = map.queryRenderedFeatures(event.point, {
@@ -1209,11 +1242,11 @@
                 el.className = 'vm-dom-label' + (isRegion ? ' vm-dom-label--region' : '');
                 el.textContent = String(props.label || '').trim();
                 // colours of the data via CSSOM (allowed by the CSP, unlike style attributes)
-                if (isRegion) {
-                    el.style.background = ensureCssColor(props.label_bg, '#111827');
-                    el.style.color = ensureCssColor(props.label_color, '#ffffff');
-                } else {
-                    el.style.color = ensureCssColor(props.label_color, '#111827');
+                if (props.label_bg) {
+                    el.style.background = ensureCssColor(props.label_bg, '');
+                }
+                if (props.label_color) {
+                    el.style.color = ensureCssColor(props.label_color, '');
                 }
 
                 var marker = new maplibregl.Marker({ element: el, anchor: 'center' })
@@ -1229,8 +1262,9 @@
                 return;
             }
 
+            announce(message || T('loading'));
             regionList.innerHTML = '<div class="rex-alert" data-variant="info">'
-                + '<i class="rex-icon fa-solid fa-spinner fa-spin"></i> '
+                + '<i class="rex-icon fa-solid fa-spinner fa-spin" aria-hidden="true"></i> '
                 + escapeHtml(message || T('loading'))
                 + '</div>';
         }
@@ -1280,12 +1314,13 @@
                     if (gatherStats(state).cityCount > 0) {
                         renderMapPlaceholder(T('preview_paused'));
                     }
+                    announce(T('loaded', gatherStats(state).regionCount, gatherStats(state).cityCount));
 
                     return true;
                 })
                 .catch(function (error) {
                     window.console.error(error);
-                    regionList.innerHTML = '<div class="rex-alert" data-variant="danger">'
+                    regionList.innerHTML = '<div class="rex-alert" data-variant="danger" role="alert">'
                         + escapeHtml(T('load_failed'))
                         + '</div>';
                     return false;
@@ -1463,31 +1498,38 @@
             if (statArea) statArea.textContent = stats.areaTotal.toFixed(2) + ' km²';
 
             if (!mapEnabled) {
-                if (generatedGeoJson) {
-                    generatedGeoJson.value = T('preview_geojson_paused');
-                }
-
+                latestPreviewTruncated = 0;
                 updatePreview({ type: 'FeatureCollection', features: [] }, false);
+                renderGeoJsonText();
                 return;
             }
 
             var preview = buildPreviewGeoJson(state, groupKey, groupName, MAX_PREVIEW_CITY_FEATURES);
-            var geojson = preview.geojson;
-
-            if (generatedGeoJson) {
-                var pretty = geojson.features.length <= MAX_PRETTY_GEOJSON_FEATURES;
-                generatedGeoJson.value = pretty
-                    ? JSON.stringify(geojson, null, 2)
-                    : JSON.stringify(geojson);
-
-                if (preview.truncated) {
-                    generatedGeoJson.value += '\n\n' + T('preview_truncated', preview.cityFeatureCount);
-                }
-            }
-
-            updatePreview(geojson, !!opts.fit);
+            latestPreviewTruncated = preview.truncated ? preview.cityFeatureCount : 0;
+            updatePreview(preview.geojson, !!opts.fit);
+            renderGeoJsonText();
         }
 
+        // the GeoJSON text is only serialised while its disclosure is open (large geometries block the main thread)
+        function renderGeoJsonText() {
+            if (!generatedGeoJson || (geojsonDetails && !geojsonDetails.open)) {
+                return;
+            }
+
+            if (!mapEnabled) {
+                generatedGeoJson.value = T('preview_geojson_paused');
+                return;
+            }
+
+            var geojson = latestPreviewGeojson;
+            var pretty = geojson.features.length <= MAX_PRETTY_GEOJSON_FEATURES;
+            generatedGeoJson.value = pretty ? JSON.stringify(geojson, null, 2) : JSON.stringify(geojson);
+            if (latestPreviewTruncated) {
+                generatedGeoJson.value += '\n\n' + T('preview_truncated', latestPreviewTruncated);
+            }
+        }
+
+        // debounced: typing waits for a pause (opts.typing), structural changes follow quickly
         function queueSync(options) {
             var opts = options || {};
             if (opts.fit) {
@@ -1497,21 +1539,16 @@
                 syncOptions.persistPayload = true;
             }
 
-            if (syncQueued) {
-                return;
-            }
-
-            syncQueued = true;
-            window.setTimeout(function () {
+            window.clearTimeout(syncTimer);
+            syncTimer = window.setTimeout(function () {
                 var runOptions = {
                     fit: syncOptions.fit,
                     persistPayload: syncOptions.persistPayload,
                 };
-                syncQueued = false;
                 syncOptions.fit = false;
                 syncOptions.persistPayload = false;
                 syncOutputs(runOptions);
-            }, 30);
+            }, opts.typing ? 300 : 30);
         }
 
         function renderSearchResults(region, target) {
@@ -1520,29 +1557,41 @@
             }
 
             if (region.busy) {
-                target.innerHTML = '<div class="vm-rg-result rex-u-text-muted">' + escapeHtml(T('searching')) + '</div>';
+                target.innerHTML = '<p class="vm-rg-result rex-u-text-muted"><i class="rex-icon fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ' + escapeHtml(T('searching')) + '</p>';
                 return;
             }
 
             if (!region.searchResults.length) {
-                target.innerHTML = '';
+                target.innerHTML = region.searchDone
+                    ? '<p class="vm-rg-result rex-u-text-muted">' + escapeHtml(T('search_none')) + '</p>'
+                    : '';
                 return;
             }
 
-            target.innerHTML = region.searchResults.map(function (item, index) {
-                var subtitle = [item.addresstype || '', item.type || '', item.class || ''].filter(Boolean).join(' · ');
-                var isLargeArea = !!item.isLargeArea;
-                return ''
-                    + '<div class="vm-rg-result">'
-                    + '    <div>'
-                    + '      <strong>' + escapeHtml(item.name || item.display_name || T('place')) + '</strong><br>'
-                    + '      <small class="rex-u-text-muted">' + escapeHtml(item.display_name || '') + '</small>'
-                    + (subtitle ? '<br><small class="rex-u-text-muted">' + escapeHtml(subtitle) + '</small>' : '')
-                    + (isLargeArea ? '<br><small class="rex-u-text-warning">' + escapeHtml(T('large_area')) + '</small>' : '')
-                    + '    </div>'
-                    + '    <button type="button" class="rex-button" data-variant="primary" data-size="xs" data-action="add-city" data-region-id="' + escapeHtml(region.id) + '" data-result-index="' + index + '">' + escapeHtml(T('add_boundary')) + '</button>'
-                    + '</div>';
-            }).join('');
+            target.innerHTML = '<ul class="vm-rg-result-list" aria-label="' + escapeHtml(T('results_label', region.searchResults.length)) + '">'
+                + region.searchResults.map(function (item, index) {
+                    var subtitle = [item.addresstype || '', item.type || '', item.class || ''].filter(Boolean).join(' · ');
+                    var isLargeArea = !!item.isLargeArea;
+                    var textId = region.id + '-result-' + index;
+                    return ''
+                        + '<li class="vm-rg-result">'
+                        + '    <div id="' + escapeHtml(textId) + '">'
+                        + '      <strong>' + escapeHtml(item.name || item.display_name || T('place')) + '</strong><br>'
+                        + '      <small class="rex-u-text-muted">' + escapeHtml(item.display_name || '') + '</small>'
+                        + (subtitle ? '<br><small class="rex-u-text-muted">' + escapeHtml(subtitle) + '</small>' : '')
+                        + (isLargeArea ? '<br><small class="rex-u-text-warning">' + escapeHtml(T('large_area')) + '</small>' : '')
+                        + '    </div>'
+                        + '    <button type="button" class="rex-button" data-variant="primary" data-size="xs" data-action="add-city" data-region-id="' + escapeHtml(region.id) + '" data-result-index="' + index + '" aria-describedby="' + escapeHtml(textId) + '">' + escapeHtml(T('add_boundary')) + '</button>'
+                        + '</li>';
+                }).join('')
+                + '</ul>';
+        }
+
+        function showRegionError(region, message) {
+            var target = regionList ? regionList.querySelector('[data-search-results="' + region.id + '"]') : null;
+            if (target) {
+                target.insertAdjacentHTML('afterbegin', '<div class="rex-alert" data-variant="danger">' + escapeHtml(message) + '</div>');
+            }
         }
 
         function updateRegionSearchPanel(region) {
@@ -1578,16 +1627,20 @@
                             return '<option value="' + opt.value + '"' + (cityLevel === opt.value ? ' selected' : '') + '>' + escapeHtml(opt.label) + '</option>';
                         }).join('');
 
+                        var cityName = String(city.label || city.name || '');
+                        var named = function (key) {
+                            return escapeHtml(T('for_item', T(key), cityName));
+                        };
                         return ''
                             + '<tr' + (city.active === false ? ' class="vm-rg-inactive"' : '') + '>'
                             + '<td><strong>' + escapeHtml(city.name) + '</strong><br><small class="rex-u-text-muted">' + escapeHtml(city.display_name || '') + '</small></td>'
-                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-label" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.label || '') + '" placeholder="' + escapeHtml(T('city_label_placeholder')) + '" aria-label="' + escapeHtml(T('col_label')) + '"></td>'
-                            + '<td><select class="rex-input" data-size="sm" data-field="city-level" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" aria-label="' + escapeHtml(T('col_style')) + '">' + styleOptions + '</select></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-label" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.label || '') + '" placeholder="' + escapeHtml(T('city_label_placeholder')) + '" aria-label="' + named('col_label') + '"></td>'
+                            + '<td><select class="rex-input" data-size="sm" data-field="city-level" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" aria-label="' + named('col_style') + '">' + styleOptions + '</select></td>'
                             + '<td class="rex-u-nowrap">' + Number(city.area_km2 || 0).toFixed(2) + ' km²</td>'
-                            + '<td class="rex-u-align-center"><input type="checkbox" data-field="city-active" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '"' + (city.active !== false ? ' checked' : '') + ' title="' + escapeHtml(T('city_active')) + '" aria-label="' + escapeHtml(T('city_active')) + '"></td>'
-                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-url" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.url || '') + '" placeholder="' + escapeHtml(T('city_url_placeholder')) + '" aria-label="' + escapeHtml(T('col_link')) + '"></td>'
-                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-info" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.info || '') + '" placeholder="' + escapeHtml(T('city_info_placeholder')) + '" aria-label="' + escapeHtml(T('col_info')) + '"></td>'
-                            + '<td class="vm-rg-shrink"><button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-city" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '">' + escapeHtml(T('remove')) + '</button></td>'
+                            + '<td class="rex-u-align-center"><input type="checkbox" data-field="city-active" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '"' + (city.active !== false ? ' checked' : '') + ' aria-label="' + named('city_active') + '"></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-url" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.url || '') + '" placeholder="' + escapeHtml(T('city_url_placeholder')) + '" aria-label="' + named('col_link') + '"></td>'
+                            + '<td><input type="text" class="rex-input" data-size="sm" data-field="city-info" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" value="' + escapeHtml(city.info || '') + '" placeholder="' + escapeHtml(T('city_info_placeholder')) + '" aria-label="' + named('col_info') + '"></td>'
+                            + '<td class="vm-rg-shrink"><button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-city" data-region-id="' + escapeHtml(region.id) + '" data-city-index="' + cityIndex + '" aria-label="' + named('remove') + '">' + escapeHtml(T('remove')) + '</button></td>'
                             + '</tr>';
                     }).join('')
                     : '<tr><td colspan="8" class="rex-u-text-muted">' + escapeHtml(T('no_cities')) + '</td></tr>';
@@ -1597,7 +1650,7 @@
                         + '<tr>'
                         + '<td colspan="8" class="rex-u-text-muted">'
                         + escapeHtml(T('rows_limited', MAX_VISIBLE_CITY_ROWS, region.cities.length)) + ' '
-                        + '<button type="button" class="rex-button" data-size="xs" data-action="show-all-cities" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('show_all')) + '</button>'
+                        + '<button type="button" class="rex-button" data-size="xs" data-action="show-all-cities" data-region-id="' + escapeHtml(region.id) + '" aria-label="' + escapeHtml(T('for_item', T('show_all'), title)) + '">' + escapeHtml(T('show_all')) + '</button>'
                         + '</td>'
                         + '</tr>';
                 }
@@ -1606,12 +1659,14 @@
                     return sum + Number(city.area_km2 || 0);
                 }, 0);
 
+                var title = regionTitle(region);
+                var headingId = region.id + '-heading';
                 return ''
-                    + '<section class="rex-section vm-rg-region" data-region-id="' + escapeHtml(region.id) + '">'
+                    + '<section class="rex-section vm-rg-region" data-region-id="' + escapeHtml(region.id) + '" aria-labelledby="' + escapeHtml(headingId) + '">'
                     + '  <header class="rex-section-header vm-rg-region-header">'
-                    + '    <strong>' + escapeHtml(T('region', regionIndex + 1)) + '</strong>'
+                    + '    <h3 class="vm-rg-region-title" id="' + escapeHtml(headingId) + '">' + escapeHtml(T('region', regionIndex + 1)) + '</h3>'
                     + '    <span class="rex-badge">' + escapeHtml(T('region_area', regionArea.toFixed(2))) + '</span>'
-                    + '    <button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-region" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('region_delete')) + '</button>'
+                    + '    <button type="button" class="rex-button" data-variant="danger" data-size="xs" data-action="remove-region" data-region-id="' + escapeHtml(region.id) + '" aria-label="' + escapeHtml(T('for_item', T('region_delete'), title)) + '">' + escapeHtml(T('region_delete')) + '</button>'
                     + '  </header>'
                     + '  <div class="rex-section-body">'
                     + '    <div class="vm-rg-fields">'
@@ -1623,7 +1678,7 @@
                     + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-key" data-field="region-key" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.key || '') + '" placeholder="' + escapeHtml(T('key_placeholder')) + '"></div>'
                     + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-region-color">' + escapeHtml(T('color')) + '</label>'
                     + '  <div class="vm-rg-color-controls">'
-                    + '    <input type="color" class="vm-rg-swatch" data-field="region-color-picker" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(/^#[0-9a-fA-F]{6}$/.test(region.color || '') ? region.color : '#2f855a') + '" title="' + escapeHtml(T('color_pick')) + '" aria-label="' + escapeHtml(T('color_pick')) + '">'
+                    + '    <input type="color" class="vm-rg-swatch" data-field="region-color-picker" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(/^#[0-9a-fA-F]{6}$/.test(region.color || '') ? region.color : '#2f855a') + '" aria-label="' + escapeHtml(T('for_item', T('color_pick'), title)) + '">'
                     + '    <input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-region-color" data-field="region-color" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.color || '') + '" placeholder="' + escapeHtml(T('color_placeholder')) + '">'
                     + '  </div>'
                     + '</div>'
@@ -1637,17 +1692,17 @@
                     + '    <div class="vm-rg-search">'
                     + '      <div class="vm-rg-fields vm-rg-fields--search">'
                     + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-city-search">' + escapeHtml(T('search')) + '</label>'
-                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-city-search" data-field="city-search" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.search || '') + '" placeholder="' + escapeHtml(T('search_placeholder')) + '"></div>'
+                    + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-city-search" data-field="city-search" data-region-id="' + escapeHtml(region.id) + '" aria-describedby="' + escapeHtml(region.id) + '-search-hint" enterkeyhint="search" value="' + escapeHtml(region.search || '') + '" placeholder="' + escapeHtml(T('search_placeholder')) + '"></div>'
                     + '<div><label class="vm-rg-label" for="' + escapeHtml(region.id) + '-countrycodes">' + escapeHtml(T('countrycodes')) + '</label>'
                     + '<input type="text" class="rex-input" id="' + escapeHtml(region.id) + '-countrycodes" data-field="countrycodes" data-region-id="' + escapeHtml(region.id) + '" value="' + escapeHtml(region.countrycodes || '') + '" placeholder="' + escapeHtml(T('countrycodes_placeholder')) + '"></div>'
-                    + '<div class="vm-rg-search-action"><button type="button" class="rex-button" data-variant="primary" data-action="search-city" data-region-id="' + escapeHtml(region.id) + '">' + escapeHtml(T('search_start')) + '</button></div>'
+                    + '<div class="vm-rg-search-action"><button type="button" class="rex-button" data-variant="primary" data-action="search-city" data-region-id="' + escapeHtml(region.id) + '"' + (region.busy ? ' aria-disabled="true"' : '') + '>' + escapeHtml(T('search_start')) + '</button></div>'
                     + '      </div>'
-                    + '      <p class="rex-u-text-muted rex-u-small">' + escapeHtml(T('search_hint')) + '</p>'
+                    + '      <p class="rex-u-text-muted rex-u-small" id="' + escapeHtml(region.id) + '-search-hint">' + escapeHtml(T('search_hint')) + '</p>'
                     + '      <div class="vm-rg-results" data-search-results="' + escapeHtml(region.id) + '"></div>'
                     + '    </div>'
-                    + '    <div class="vm-rg-table-wrap">'
+                    + '    <div class="vm-rg-table-wrap vm-rg-cities" role="region" tabindex="0" aria-label="' + escapeHtml(T('for_item', T('cities_label'), title)) + '">'
                     + '      <table class="rex-table" data-density="compact">'
-                    + '        <thead><tr><th>' + escapeHtml(T('col_area')) + '</th><th>' + escapeHtml(T('col_label')) + '</th><th>' + escapeHtml(T('col_style')) + '</th><th>' + escapeHtml(T('col_size')) + '</th><th>' + escapeHtml(T('col_active')) + '</th><th>' + escapeHtml(T('col_link')) + '</th><th>' + escapeHtml(T('col_info')) + '</th><th></th></tr></thead>'
+                    + '        <thead><tr><th scope="col">' + escapeHtml(T('col_area')) + '</th><th scope="col">' + escapeHtml(T('col_label')) + '</th><th scope="col">' + escapeHtml(T('col_style')) + '</th><th scope="col">' + escapeHtml(T('col_size')) + '</th><th scope="col">' + escapeHtml(T('col_active')) + '</th><th scope="col">' + escapeHtml(T('col_link')) + '</th><th scope="col">' + escapeHtml(T('col_info')) + '</th><th scope="col"><span class="rex-u-visually-hidden">' + escapeHtml(T('col_actions')) + '</span></th></tr></thead>'
                     + '        <tbody>' + cityRows + '</tbody>'
                     + '      </table>'
                     + '    </div>'
@@ -1682,15 +1737,21 @@
 
         function searchCities(region) {
             var query = String(region.search || '').trim();
+            if (region.busy) {
+                return;
+            }
             if (query.length < 2) {
                 region.searchResults = [];
+                region.searchDone = false;
                 region.busy = false;
                 updateRegionSearchPanel(region);
+                announce(T('search_too_short'));
                 return;
             }
 
             region.busy = true;
             updateRegionSearchPanel(region);
+            announce(T('searching'));
 
             var searchUrl = buildNominatimUrl('/search', {
                 format: 'jsonv2',
@@ -1735,7 +1796,9 @@
                 })
                 .finally(function () {
                     region.busy = false;
+                    region.searchDone = true;
                     updateRegionSearchPanel(region);
+                    announce(region.searchResults.length ? T('results_label', region.searchResults.length) : T('search_none'));
                 });
         }
 
@@ -1745,7 +1808,10 @@
             }
 
             region.busy = true;
-            renderRegions();
+            updateRegionSearchPanel(region);
+            announce(T('boundary_loading', searchItem.name || T('place')));
+            var addedName = '';
+            var failed = false;
 
             var useLandSource = !!searchItem.isLargeArea && /^[A-Z]{3}$/.test(String(searchItem.country_code3 || '').trim().toUpperCase());
             var geometryPromise = useLandSource
@@ -1768,7 +1834,7 @@
                     }
 
                     if (geometryPointCount > 40000) {
-                        window.alert(T('too_large', geometryPointCount));
+                        failed = T('too_large', geometryPointCount);
                         return;
                     }
 
@@ -1776,6 +1842,7 @@
                         return city.osm_type === searchItem.osm_type && city.osm_id === searchItem.osm_id;
                     });
                     if (alreadyExists) {
+                        failed = T('already_added', searchItem.name || T('place'));
                         return;
                     }
 
@@ -1795,9 +1862,10 @@
                         info: '',
                         area_km2: Number((areaSqm / 1000000).toFixed(3)),
                     });
+                    addedName = fallbackName;
                 })
                 .catch(function (error) {
-                    window.alert(T('boundary_failed'));
+                    failed = T('boundary_failed');
                     window.console.error(error);
                 })
                 .finally(function () {
@@ -1805,15 +1873,29 @@
                     renderRegions();
                     sanitizeRegionKeys();
                     queueSync({ fit: true });
+                    if (addedName) {
+                        announce(T('boundary_added', addedName));
+                        var newIndex = region.cities.length - 1;
+                        focusSoon('[data-field="city-label"][data-region-id="' + region.id + '"][data-city-index="' + newIndex + '"]');
+                    } else {
+                        if (failed) {
+                            showRegionError(region, failed);
+                            announce(failed);
+                        }
+                        focusSoon('#' + region.id + '-city-search');
+                    }
                 });
         }
 
         function bindEvents() {
             if (addRegionButton) {
                 addRegionButton.addEventListener('click', function () {
-                    state.regions.push(createEmptyRegion());
+                    var region = createEmptyRegion();
+                    state.regions.push(region);
                     renderRegions();
                     queueSync();
+                    announce(T('region_added', state.regions.length));
+                    focusSoon('#' + region.id + '-region-name');
                 });
             }
 
@@ -1834,22 +1916,16 @@
                 });
             }
 
-            if (groupDescription) {
-                groupDescription.addEventListener('input', function () {
-                    queueSync();
-                });
-            }
+            [groupDescription, groupKeyInput, groupNameInput].forEach(function (input) {
+                if (input) {
+                    input.addEventListener('input', function () {
+                        queueSync({ typing: true });
+                    });
+                }
+            });
 
-            if (groupKeyInput) {
-                groupKeyInput.addEventListener('input', function () {
-                    queueSync();
-                });
-            }
-
-            if (groupNameInput) {
-                groupNameInput.addEventListener('input', function () {
-                    queueSync();
-                });
+            if (geojsonDetails) {
+                geojsonDetails.addEventListener('toggle', renderGeoJsonText);
             }
 
             if (form) {
@@ -1926,7 +2002,7 @@
 
                 if (shouldSync) {
                     sanitizeRegionKeys();
-                    queueSync();
+                    queueSync({ typing: true });
                 }
             });
 
@@ -2001,20 +2077,28 @@
                 }
 
                 if (action === 'remove-region') {
+                    var removedTitle = regionTitle(region);
                     state.regions = state.regions.filter(function (entry) {
                         return entry.id !== region.id;
                     });
                     renderRegions();
                     queueSync({ fit: true });
+                    announce(T('region_removed', removedTitle));
+                    focusSoon('#vm-add-region');
                     return;
                 }
 
                 if (action === 'remove-city') {
                     var cityIndex = Number(actionNode.getAttribute('data-city-index'));
                     if (Number.isFinite(cityIndex) && cityIndex >= 0 && cityIndex < region.cities.length) {
-                        region.cities.splice(cityIndex, 1);
+                        var removed = region.cities.splice(cityIndex, 1)[0];
                         renderRegions();
                         queueSync({ fit: true });
+                        announce(T('city_removed', removed.label || removed.name || T('place')));
+                        var next = Math.min(cityIndex, region.cities.length - 1);
+                        focusSoon(next >= 0
+                            ? '[data-action="remove-city"][data-region-id="' + region.id + '"][data-city-index="' + next + '"]'
+                            : '#' + region.id + '-city-search');
                     }
                     return;
                 }
@@ -2022,6 +2106,7 @@
                 if (action === 'show-all-cities') {
                     region.showAllCities = true;
                     renderRegions();
+                    focusSoon('[data-field="city-label"][data-region-id="' + region.id + '"][data-city-index="' + MAX_VISIBLE_CITY_ROWS + '"]');
                     return;
                 }
 
@@ -2031,6 +2116,9 @@
                 }
 
                 if (action === 'add-city') {
+                    if (region.busy) {
+                        return;
+                    }
                     var resultIndex = Number(actionNode.getAttribute('data-result-index'));
                     if (Number.isFinite(resultIndex) && resultIndex >= 0 && resultIndex < region.searchResults.length) {
                         addCityBoundary(region, region.searchResults[resultIndex]);
@@ -2118,7 +2206,12 @@
         var label = button.getAttribute('aria-label') || '';
 
         function feedback(ok) {
-            button.innerHTML = ok ? '<i class="rex-icon fa-solid fa-check"></i>' : '<i class="rex-icon fa-solid fa-xmark"></i>';
+            var status = document.getElementById('vm-rg-copy-status');
+            if (status) {
+                var texts = safeJsonParse(status.getAttribute('data-i18n'), {});
+                status.textContent = String((ok ? texts.copied : texts.copy_failed) || '');
+            }
+            button.innerHTML = ok ? '<i class="rex-icon fa-solid fa-check" aria-hidden="true"></i>' : '<i class="rex-icon fa-solid fa-xmark" aria-hidden="true"></i>';
             button.setAttribute('aria-label', ok ? T('copied') : T('copy_failed'));
             window.setTimeout(function () {
                 button.innerHTML = original;
