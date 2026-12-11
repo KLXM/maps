@@ -99,6 +99,40 @@ final class MapBuilder implements Stringable
         return $this->flag('marker-list', $on);
     }
 
+    /** Category toggles above the marker list (shares the state with the legend) */
+    public function markerFilter(bool $on = true): self
+    {
+        return $this->flag('marker-filter', $on);
+    }
+
+    /** Text search that filters markers, clusters and the marker list; optional own placeholder */
+    public function markerSearch(bool $on = true, ?string $placeholder = null): self
+    {
+        return $this->flag('marker-search', $on)->set('marker-search-placeholder', $on ? $placeholder : null);
+    }
+
+    /** Button "near me": browser geolocation, marker list sorted by distance */
+    public function markerNear(bool $on = true): self
+    {
+        return $this->flag('marker-near', $on);
+    }
+
+    /** Text alternative of the places: sr (default, for screen readers), visible or off */
+    public function textAlternative(string $mode = 'sr'): self
+    {
+        if (!in_array($mode, ['sr', 'visible', 'off'], true)) {
+            throw new InvalidArgumentException('Unknown text alternative "' . $mode . '", expected sr, visible or off.');
+        }
+
+        return $this->set('text-alternative', $mode);
+    }
+
+    /** Button "save map as image" (PNG with attribution) */
+    public function export(bool $on = true, ?string $filename = null): self
+    {
+        return $this->set('export', $on ? 'png' : null)->set('export-filename', $on ? $filename : null);
+    }
+
     /** Accessible name of the map region */
     public function label(string $label): self
     {

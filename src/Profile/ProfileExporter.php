@@ -33,6 +33,9 @@ final class ProfileExporter
     private const array FLAG_METHODS = [
         'cluster' => 'cluster',
         'marker-list' => 'markerList',
+        'marker-filter' => 'markerFilter',
+        'marker-search' => 'markerSearch',
+        'marker-near' => 'markerNear',
         'locate' => 'locate',
         'fullscreen' => 'fullscreen',
         '3d' => 'buildings3d',

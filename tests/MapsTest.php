@@ -84,4 +84,27 @@ final class MapsTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         Maps::map()->route(to: 'x', mode: 'flying');
     }
+
+    public function testFilterSearchExportOptions(): void
+    {
+        $attrs = Maps::map()->markerFilter()->markerSearch(placeholder: 'Shop …')->markerNear()->textAlternative('visible')->export(filename: 'plan')->attributes();
+        self::assertTrue($attrs['marker-filter']);
+        self::assertTrue($attrs['marker-search']);
+        self::assertSame('Shop …', $attrs['marker-search-placeholder']);
+        self::assertTrue($attrs['marker-near']);
+        self::assertSame('visible', $attrs['text-alternative']);
+        self::assertSame('png', $attrs['export']);
+        self::assertSame('plan', $attrs['export-filename']);
+
+        $off = Maps::map()->markerSearch(placeholder: 'x')->markerSearch(false)->export()->export(false)->attributes();
+        self::assertArrayNotHasKey('marker-search', $off);
+        self::assertArrayNotHasKey('marker-search-placeholder', $off);
+        self::assertArrayNotHasKey('export', $off);
+    }
+
+    public function testUnknownTextAlternative(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Maps::map()->textAlternative('loud');
+    }
 }

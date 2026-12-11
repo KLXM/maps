@@ -44,6 +44,7 @@ final class ProfileForm
             ['3d', 'flag'],
             ['show-satellite', 'flag'],
             ['map-apps', 'flag'],
+            ['export', 'value', ['value' => 'png']],
             ['no-navigation', 'flag'],
             ['interactive', 'value', ['value' => 'false']],
             ['controls-position', 'select', ['choices' => ['top-left', 'top-right', 'bottom-left', 'bottom-right']]],
@@ -51,6 +52,10 @@ final class ProfileForm
         'markers' => [
             ['cluster', 'text', ['placeholder' => 'on · off · 100', 'pattern' => 'on|off|true|\d{1,5}|left|right|top-left|top-right|bottom-left|bottom-right']],
             ['marker-list', 'flag'],
+            ['marker-search', 'flag'],
+            ['marker-filter', 'flag'],
+            ['marker-near', 'flag'],
+            ['text-alternative', 'value', ['value' => 'visible']],
             ['fit-bounds', 'value', ['value' => 'false']],
             ['markers', 'json', ['placeholder' => '[{"lat": 51.43, "lng": 6.77, "title": "…", "popup": "…"}]']],
         ],
