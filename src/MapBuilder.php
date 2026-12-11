@@ -218,6 +218,22 @@ final class MapBuilder implements Stringable
         return $this->set('geojson', $data)->set('geojson-color', $color)->set('geojson-opacity', $opacity)->set('geojson-popup', $popup);
     }
 
+    /**
+     * A shape of the picker (GeoJSON text or array, see Shape): polygon, line or circle as area, a point as marker.
+     * Several calls add several shapes (geojson-sources).
+     */
+    public function shape(string|array|null $shape, ?string $color = null, ?float $opacity = null): self
+    {
+        $feature = Shape::parse($shape);
+        if (null === $feature) {
+            return $this;
+        }
+        $sources = is_array($this->attributes['geojson-sources'] ?? null) ? $this->attributes['geojson-sources'] : [];
+        $sources[] = array_filter(['data' => $feature, 'color' => $color, 'opacity' => $opacity], static fn ($v): bool => null !== $v);
+
+        return $this->set('geojson-sources', $sources);
+    }
+
     /** Region group of the backend page "Regionen" (GeoJSON from the endpoint maps_regions) */
     public function regions(string $key): self
     {

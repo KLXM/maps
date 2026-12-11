@@ -142,9 +142,10 @@ final class Maps
      *
      * Options: style (map style), theme (preselected theme), themes (true = all, false = none, or key → label),
      * zoom (start zoom without a value), language (map labels), button (false = no button, open via JS API),
-     * profile (map profile: its picker defaults fill the options not given).
+     * profile (map profile: its picker defaults fill the options not given), shapes (list or comma separated: point,
+     * polygon, line, circle – the picker draws shapes and the value is a GeoJSON Feature, see Shape).
      *
-     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool, profile?: string} $options
+     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool, profile?: string, shapes?: string|list<string>} $options
      * @return array<string, string>
      */
     public static function pickerAttributes(array $options = []): array
@@ -178,8 +179,32 @@ final class Maps
         if (null !== $profile) {
             $attributes['data-vector-picker-profile'] = $profile->name;
         }
+        $shapes = self::shapeTypes($options['shapes'] ?? []);
+        if ([] !== $shapes) {
+            $attributes['data-vector-picker-shapes'] = implode(',', $shapes);
+        }
 
         return $attributes;
+    }
+
+    /**
+     * Known shape types of a list or comma separated string, in the given order.
+     *
+     * @param string|list<string> $shapes
+     * @return list<string>
+     */
+    public static function shapeTypes(string|array $shapes): array
+    {
+        $list = is_array($shapes) ? $shapes : (preg_split('/[\s,]+/', $shapes) ?: []);
+        $out = [];
+        foreach ($list as $type) {
+            $type = strtolower(trim((string) $type));
+            if (in_array($type, Shape::TYPES, true) && !in_array($type, $out, true)) {
+                $out[] = $type;
+            }
+        }
+
+        return $out;
     }
 
     /**

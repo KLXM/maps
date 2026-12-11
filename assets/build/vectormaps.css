@@ -254,6 +254,111 @@
     opacity: .8;
 }
 
+/* shapes (data-vector-picker-shapes): type buttons, actions, editable point list */
+.vm-picker-shapes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--vm-pk-border);
+}
+
+.vm-picker-shapes[hidden] {
+    display: none;
+}
+
+.vm-shape-types,
+.vm-shape-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.vm-shape-radius {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.vm-shape-radius[hidden] {
+    display: none;
+}
+
+.vm-shape-radius input {
+    width: 8em;
+}
+
+.vm-shape-hint {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: .9em;
+}
+
+.vm-shape-vertices {
+    flex-basis: 100%;
+    max-height: 30vh;
+    overflow: auto;
+}
+
+.vm-shape-vertices summary {
+    cursor: pointer;
+}
+
+.vm-shape-vertex-list {
+    margin: 6px 0 0;
+    padding-left: 0;
+    list-style: none;
+}
+
+.vm-shape-vertex-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 3px 0;
+}
+
+.vm-shape-vertex-name {
+    min-width: 6em;
+}
+
+.vm-shape-coord {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.vm-shape-coord input {
+    width: 9em;
+}
+
+.vm-picker:not(.rex-overlay) .vm-shape-radius input,
+.vm-picker:not(.rex-overlay) .vm-shape-coord input {
+    padding: 4px 6px;
+    border: 1px solid var(--vm-pk-border);
+    border-radius: var(--vm-pk-radius);
+    background: var(--vm-pk-bg);
+    color: var(--vm-pk-text);
+}
+
+/* drag handles of the vertices (MapLibre markers) */
+.vm-shape-handle {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #d9534f;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .45);
+    cursor: grab;
+}
+
+.vm-shape-handle--center {
+    width: 18px;
+    height: 18px;
+}
+
 /* buttons outside the backend */
 .vm-picker-btn {
     display: inline-flex;

@@ -43,6 +43,7 @@
  *   geojson="URL or inline JSON"   GeoJSON source. Same-origin URLs (relative, /media/…) are fetched directly, other
  *                              hosts through the proxy (PHP whitelist). Points (Point/MultiPoint) become markers
  *                              (clustering, spiderfy, legend, marker list); polygons and lines are layers.
+ *     Circles: a Point with a numeric properties.radius (metres) is drawn as a circular area (shapes of the picker).
  *     geojson-color, geojson-opacity   colour/opacity of polygons and lines (geojson-color also colours the points)
  *     geojson-popup="prop"     property with the popup HTML (otherwise a table of all properties)
  *     geojson-map='{"title":"name","popup":"<strong>{name}</strong><br>{street}","url":"website",
@@ -80,8 +81,15 @@
  *   vectormap:appearance    detail {dark}          the map switched between light and dark
  *   vectormap:markeropen    detail {marker, markers}  popup of a marker (or a stack of markers) opened
  *
+ * Picker (input[data-vector-picker="1"], Maps::pickerAttributes()): data-vector-picker-style, -theme, -themes, -zoom,
+ *   -language, -button="0", -profile; data-vector-picker-shapes="polygon,line,circle,point" switches to drawing: the
+ *   value is one GeoJSON Feature (Polygon, LineString, Point; circle = Point + properties.radius in metres), edited with
+ *   clicks, draggable handles and an accessible point list (latitude/longitude fields, undo, clear, "set a point at
+ *   the map centre"). Without it the value stays "lat,lng".
+ *
  * Global API (window.VectorMaps, resolved with VectorMaps.ready / event "vectormaps:ready"):
- *   openPicker(input, options) → Promise<{lat,lng}|null>, geocode(query, limit), parseLatLng(value), proxyUrl(url),
+ *   openPicker(input, options) → Promise<{lat,lng}|Feature|null> (options.shapes: see above), geocode(query, limit)
+ *   → [{label, lat, lng, bounds?}], parseLatLng(value), proxyUrl(url),
  *   rebuild(el), pinIcons (names of the bundled icons), pinShapes,
  *   config (loader), deriveThemeColors(partial), darkThemeColors(light), isDarkPage(), maplibregl,
  *   plus the former globals (vmProxyUrl, vmApplyTheme, vmLoadAndApplyTheme, VM_BUILT_IN_THEMES …).
@@ -205,6 +213,33 @@ const VM_DEFAULT_I18N = {
     map_apps: 'In Karten-App öffnen',
     map_apps_empty: 'Bitte zuerst ein Ziel eingeben.',
     apple_maps: 'Apple Karten',
+
+    // picker: shapes
+    shape_title: 'Form zeichnen',
+    shape_label: 'Art der Form',
+    shape_point: 'Punkt',
+    shape_polygon: 'Fläche',
+    shape_line: 'Linie',
+    shape_circle: 'Kreis',
+    shape_add_center: 'Punkt in der Kartenmitte setzen',
+    shape_undo: 'Letzten Schritt zurücknehmen',
+    shape_clear: 'Form löschen',
+    shape_radius: 'Radius in Metern',
+    shape_vertices: 'Punkte bearbeiten ({count})',
+    shape_vertex: 'Punkt {n}',
+    shape_center: 'Mittelpunkt',
+    shape_lat: 'Breite',
+    shape_lng: 'Länge',
+    shape_remove: 'Punkt {n} entfernen',
+    shape_hint_point: 'Auf die Karte klicken oder einen Ort suchen.',
+    shape_hint_polygon: 'Auf die Karte klicken, um Eckpunkte zu setzen (mindestens drei). Punkte lassen sich ziehen oder in der Liste ändern.',
+    shape_hint_line: 'Auf die Karte klicken, um Punkte der Linie zu setzen (mindestens zwei).',
+    shape_hint_circle: 'Erst den Mittelpunkt anklicken, dann einen Punkt auf dem Rand – oder den Radius eingeben.',
+    shape_invalid: 'Die Form ist noch nicht vollständig.',
+    shape_incomplete: 'Noch keine vollständige Form',
+    shape_summary_polygon: 'Fläche mit {count} Eckpunkten',
+    shape_summary_line: 'Linie mit {count} Punkten',
+    shape_summary_circle: 'Kreis, {radius} m um {center}',
 };
 
 /**
@@ -950,6 +985,116 @@ function vmResolveDataUrl(url, origin, proxyUrl) {
     }
 }
 
+/* ---------- Shapes of the picker (polygon, line, circle, point) as GeoJSON ----------
+ * Editor state {type, vertices: [[lng, lat] …], center: [lng, lat] | null, radius: metres}. Stored value: one GeoJSON
+ * Feature – Polygon, LineString, Point, or a circle as Point with properties.radius (metres).
+ */
+
+const VM_SHAPE_TYPES = ['point', 'polygon', 'line', 'circle'];
+
+/** Allowed shapes of a picker: "polygon,line" / ['circle'] → known types in the given order */
+function vmParseShapeTypes(value) {
+    const list = Array.isArray(value) ? value : String(value || '').split(/[\s,]+/);
+    return [...new Set(list.map((t) => String(t).trim().toLowerCase()).filter((t) => VM_SHAPE_TYPES.includes(t)))];
+}
+
+function vmRoundCoord(v) {
+    return Math.round(v * 1e6) / 1e6;
+}
+
+/** Editor state → GeoJSON Feature, or null while the shape is incomplete */
+function vmShapeToFeature(state) {
+    if (!state) return null;
+    const v = (state.vertices || []).map(([lng, lat]) => [vmRoundCoord(lng), vmRoundCoord(lat)]);
+    switch (state.type) {
+        case 'polygon':
+            if (v.length < 3) return null;
+            return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...v, v[0]]] } };
+        case 'line':
+            if (v.length < 2) return null;
+            return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: v } };
+        case 'circle': {
+            const r = Math.round(Number(state.radius));
+            if (!state.center || !Number.isFinite(r) || r <= 0) return null;
+            return { type: 'Feature', properties: { radius: r },
+                geometry: { type: 'Point', coordinates: [vmRoundCoord(state.center[0]), vmRoundCoord(state.center[1])] } };
+        }
+        case 'point':
+            if (!state.center) return null;
+            return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [vmRoundCoord(state.center[0]), vmRoundCoord(state.center[1])] } };
+        default:
+            return null;
+    }
+}
+
+function vmValidLngLat(c) {
+    return Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90;
+}
+
+/** Stored value (GeoJSON text or object, Feature or geometry, or "lat,lng") → editor state, or null */
+function vmFeatureToShape(value) {
+    let data = value;
+    if (typeof data === 'string') {
+        const text = data.trim();
+        if (text === '') return null;
+        if (!text.startsWith('{')) {
+            const parts = text.split(',').map((x) => parseFloat(x));
+            return parts.length === 2 && vmValidLngLat([parts[1], parts[0]]) ? { type: 'point', vertices: [], center: [parts[1], parts[0]], radius: 0 } : null;
+        }
+        try { data = JSON.parse(text); } catch (_) { return null; }
+    }
+    if (!data || typeof data !== 'object') return null;
+    if (data.type === 'FeatureCollection') data = (data.features || [])[0];
+    if (!data) return null;
+    const props = data.type === 'Feature' ? (data.properties || {}) : {};
+    const g = data.type === 'Feature' ? data.geometry : data;
+    if (!g || !Array.isArray(g.coordinates)) return null;
+    if (g.type === 'Point' && vmValidLngLat(g.coordinates)) {
+        const r = Number(props.radius);
+        return Number.isFinite(r) && r > 0
+            ? { type: 'circle', vertices: [], center: g.coordinates.slice(0, 2), radius: r }
+            : { type: 'point', vertices: [], center: g.coordinates.slice(0, 2), radius: 0 };
+    }
+    if (g.type === 'LineString' && g.coordinates.every(vmValidLngLat)) {
+        return { type: 'line', vertices: g.coordinates.map((c) => c.slice(0, 2)), center: null, radius: 0 };
+    }
+    if (g.type === 'Polygon' && Array.isArray(g.coordinates[0]) && g.coordinates[0].every(vmValidLngLat)) {
+        const ring = g.coordinates[0].map((c) => c.slice(0, 2));
+        const last = ring[ring.length - 1];
+        if (ring.length > 1 && last[0] === ring[0][0] && last[1] === ring[0][1]) ring.pop();
+        return { type: 'polygon', vertices: ring, center: null, radius: 0 };
+    }
+    return null;
+}
+
+/** Polygon ring approximating a circle (radius in metres) */
+function vmCirclePolygon(lng, lat, radius, steps = 64) {
+    const R = 6371008.8;
+    const dLat = (radius / R) * (180 / Math.PI);
+    const dLng = dLat / Math.max(1e-6, Math.cos(lat * Math.PI / 180));
+    const ring = [];
+    for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * 2 * Math.PI;
+        ring.push([vmRoundCoord(lng + dLng * Math.sin(a)), vmRoundCoord(lat + dLat * Math.cos(a))]);
+    }
+    ring[steps] = ring[0];
+    return ring;
+}
+
+/** GeoJSON with circles (Point + properties.radius) replaced by polygons (properties kept) – for drawing */
+function vmExpandCircles(data) {
+    const expand = (f) => {
+        const r = f && f.properties ? Number(f.properties.radius) : NaN;
+        if (!f || !f.geometry || f.geometry.type !== 'Point' || !Number.isFinite(r) || r <= 0 || !vmValidLngLat(f.geometry.coordinates)) return f;
+        const [lng, lat] = f.geometry.coordinates;
+        return Object.assign({}, f, { geometry: { type: 'Polygon', coordinates: [vmCirclePolygon(lng, lat, r)] } });
+    };
+    if (!data || typeof data !== 'object') return data;
+    if (data.type === 'FeatureCollection' && Array.isArray(data.features)) return Object.assign({}, data, { features: data.features.map(expand) });
+    if (data.type === 'Feature') return expand(data);
+    return data;
+}
+
 /* #endregion pure helpers -------------------------------------------------------------------------------------------- */
 
 /* ---------- Picker (native <dialog>, top layer) ---------- */
@@ -1033,6 +1178,18 @@ class VectorMapPicker {
                 <ul class="vm-picker-suggestions" aria-label="${vmEscape(t.suggestions)}"></ul>
                 <div class="vm-map-container vm-picker-map"></div>
             </div>
+            <div class="vm-picker-shapes" hidden>
+                <div class="vm-shape-types${be ? ' rex-button-group' : ''}" role="group" aria-label="${vmEscape(t.shape_label)}"></div>
+                <div class="vm-shape-actions">
+                    <button type="button" class="${btn('vm-shape-add')}">${vmEscape(t.shape_add_center)}</button>
+                    <button type="button" class="${btn('vm-shape-undo')}">${vmEscape(t.shape_undo)}</button>
+                    <button type="button" class="${btn('vm-shape-clear')}">${vmEscape(t.shape_clear)}</button>
+                    <label class="vm-shape-radius" hidden><span>${vmEscape(t.shape_radius)}</span>
+                        <input type="number" class="vm-shape-radius-input${be ? ' rex-input' : ''}" min="1" step="1" inputmode="numeric"></label>
+                </div>
+                <p class="vm-shape-hint" aria-live="polite"></p>
+                <details class="vm-shape-vertices"><summary></summary><ol class="vm-shape-vertex-list"></ol></details>
+            </div>
             <div class="vm-picker-footer">
                 <button type="button" class="${btn('vm-picker-3d-btn')}" aria-pressed="false">${vmEscape(t.buildings_3d)}</button>
                 <span class="vm-picker-coords" aria-live="polite"></span>
@@ -1084,6 +1241,212 @@ class VectorMapPicker {
                 if (this.map) this.setPickerStyle(this.currentPickerStyle);
             });
         });
+
+        // shapes: add a vertex / centre at the map centre (keyboard), undo, clear, radius
+        $('.vm-shape-add').addEventListener('click', () => { if (this.map) this.shapeClick(this.map.getCenter()); });
+        $('.vm-shape-undo').addEventListener('click', () => this.shapeUndo());
+        $('.vm-shape-clear').addEventListener('click', () => this.shapeClear());
+        $('.vm-shape-radius-input').addEventListener('input', (e) => {
+            const r = parseFloat(e.target.value);
+            this.shape.radius = Number.isFinite(r) && r > 0 ? r : 0;
+            this.shapeChanged(false);
+        });
+        $('.vm-shape-vertex-list').addEventListener('change', (e) => {
+            const li = e.target.closest('li');
+            if (!li) return;
+            const i = Number(li.dataset.index);
+            const lat = parseFloat(li.querySelector('.vm-shape-lat').value);
+            const lng = parseFloat(li.querySelector('.vm-shape-lng').value);
+            if (!vmValidLngLat([lng, lat])) return;
+            if (li.dataset.center) this.shape.center = [lng, lat]; else this.shape.vertices[i] = [lng, lat];
+            this.shapeChanged();
+        });
+        $('.vm-shape-vertex-list').addEventListener('click', (e) => {
+            const b = e.target.closest('.vm-shape-remove');
+            if (!b) return;
+            this.shape.vertices.splice(Number(b.closest('li').dataset.index), 1);
+            this.shapeChanged();
+            const next = this.dialog.querySelector('.vm-shape-remove') || this.dialog.querySelector('.vm-shape-add');
+            if (next) next.focus();
+        });
+    }
+
+    /* ---------- shape mode (data-vector-picker-shapes): polygon, line, circle, point as GeoJSON ---------- */
+
+    /** Set up the shape panel for the allowed types and the value of the input */
+    initShapes(input) {
+        const be = vmIsBackend();
+        const panel = this.dialog.querySelector('.vm-picker-shapes');
+        panel.hidden = !this.shapeMode;
+        this.dialog.querySelector('.vm-picker-title').textContent = this.shapeMode ? this.i18n.shape_title : this.i18n.picker_title;
+        if (!this.shapeMode) return;
+        const loaded = vmFeatureToShape(input.value);
+        this.shape = loaded && this.shapeTypes.includes(loaded.type)
+            ? loaded : { type: this.shapeTypes[0], vertices: [], center: null, radius: 0 };
+        const group = panel.querySelector('.vm-shape-types');
+        group.hidden = this.shapeTypes.length < 2;
+        group.innerHTML = this.shapeTypes.map((type) => `<button type="button" class="${be ? 'rex-button' : 'vm-picker-btn'} vm-shape-type"${be ? ' data-size="sm"' : ''} data-shape="${type}" aria-pressed="false">${vmEscape(this.i18n['shape_' + type])}</button>`).join('');
+        group.querySelectorAll('.vm-shape-type').forEach((b) => b.addEventListener('click', () => this.setShapeType(b.dataset.shape)));
+        this.setShapeType(this.shape.type, true);
+    }
+
+    setShapeType(type, keep = false) {
+        if (!keep && this.shape.type !== type) {
+            // keep what fits: vertices between polygon and line, the centre between circle and point
+            const s = this.shape;
+            const vertexTypes = ['polygon', 'line'];
+            this.shape = {
+                type,
+                vertices: vertexTypes.includes(type) && vertexTypes.includes(s.type) ? s.vertices : [],
+                center: !vertexTypes.includes(type) && !vertexTypes.includes(s.type) ? s.center : null,
+                radius: type === 'circle' ? s.radius : 0,
+            };
+        }
+        const be = vmIsBackend();
+        this.dialog.querySelectorAll('.vm-shape-type').forEach((b) => {
+            const on = b.dataset.shape === this.shape.type;
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            if (be) { if (on) b.setAttribute('data-variant', 'primary'); else b.removeAttribute('data-variant'); }
+        });
+        const radius = this.dialog.querySelector('.vm-shape-radius');
+        radius.hidden = this.shape.type !== 'circle';
+        radius.querySelector('input').value = this.shape.radius > 0 ? String(Math.round(this.shape.radius)) : '';
+        this.dialog.querySelector('.vm-shape-hint').textContent = this.i18n['shape_hint_' + this.shape.type] || '';
+        this.shapeChanged();
+    }
+
+    /** Click on the map (or "add at the map centre") */
+    shapeClick(lngLat) {
+        const p = [lngLat.lng, lngLat.lat];
+        const s = this.shape;
+        if (s.type === 'polygon' || s.type === 'line') {
+            s.vertices.push(p);
+        } else if (s.type === 'circle' && s.center && !(s.radius > 0)) {
+            s.radius = Math.max(1, Math.round(vmDistanceMeters({ lat: s.center[1], lng: s.center[0] }, { lat: p[1], lng: p[0] })));
+            this.dialog.querySelector('.vm-shape-radius-input').value = String(s.radius);
+        } else {
+            s.center = p;
+        }
+        this.shapeChanged();
+    }
+
+    shapeUndo() {
+        const s = this.shape;
+        if (s.vertices.length) s.vertices.pop();
+        else if (s.type === 'circle' && s.radius > 0) { s.radius = 0; this.dialog.querySelector('.vm-shape-radius-input').value = ''; }
+        else s.center = null;
+        this.shapeChanged();
+    }
+
+    shapeClear() {
+        this.shape = { type: this.shape.type, vertices: [], center: null, radius: 0 };
+        this.dialog.querySelector('.vm-shape-radius-input').value = '';
+        this.shapeChanged();
+    }
+
+    /** Redraw the shape; $rebuildList = false while typing in a field of the list */
+    shapeChanged(rebuildList = true) {
+        if (!this.shapeMode) return;
+        this.drawShape();
+        this.syncShapeMarkers();
+        if (rebuildList) this.renderVertexList();
+        this.updateCoords();
+    }
+
+    /** GeoJSON of the drawing: the shape (circle as polygon) and the open line while a polygon has < 3 vertices */
+    shapeDrawing() {
+        const s = this.shape;
+        const features = [];
+        const f = vmShapeToFeature(s);
+        if (f) features.push(vmExpandCircles(f));
+        else if (s.vertices.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: s.vertices } });
+        return { type: 'FeatureCollection', features };
+    }
+
+    drawShape() {
+        const map = this.map;
+        if (!map || !map.isStyleLoaded()) return;
+        const data = this.shapeMode ? this.shapeDrawing() : { type: 'FeatureCollection', features: [] };
+        if (map.getSource('vm-picker-shape')) { map.getSource('vm-picker-shape').setData(data); return; }
+        map.addSource('vm-picker-shape', { type: 'geojson', data });
+        map.addLayer({ id: 'vm-picker-shape-fill', type: 'fill', source: 'vm-picker-shape', filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: { 'fill-color': '#d9534f', 'fill-opacity': 0.18 } });
+        map.addLayer({ id: 'vm-picker-shape-line', type: 'line', source: 'vm-picker-shape',
+            paint: { 'line-color': '#d9534f', 'line-width': 2.5 } });
+    }
+
+    /** Draggable handles: vertices, the centre of a circle; the red pin for a point */
+    syncShapeMarkers() {
+        (this.vertexMarkers || []).forEach((m) => m.remove());
+        this.vertexMarkers = [];
+        if (!this.map || !this.marker) return;
+        const s = this.shape;
+        if (!this.shapeMode || s.type === 'point') {
+            const c = this.shapeMode ? s.center : null;
+            if (this.shapeMode && !c) { this.marker.remove(); return; }
+            if (c) this.marker.setLngLat(c);
+            this.marker.addTo(this.map);
+            return;
+        }
+        this.marker.remove();
+        const handles = s.type === 'circle' ? (s.center ? [s.center] : []) : s.vertices;
+        handles.forEach((p, i) => {
+            const node = document.createElement('div');
+            node.className = 'vm-shape-handle' + (s.type === 'circle' ? ' vm-shape-handle--center' : '');
+            const m = new maplibregl.Marker({ element: node, draggable: true }).setLngLat(p).addTo(this.map);
+            // handles are mouse/touch helpers; the vertex list is the keyboard way
+            node.setAttribute('aria-hidden', 'true');
+            node.tabIndex = -1;
+            m.on('drag', () => {
+                const ll = m.getLngLat();
+                if (s.type === 'circle') s.center = [ll.lng, ll.lat]; else s.vertices[i] = [ll.lng, ll.lat];
+                this.drawShape();
+            });
+            m.on('dragend', () => { this.renderVertexList(); this.updateCoords(); });
+            this.vertexMarkers.push(m);
+        });
+    }
+
+    /** Editable list of the vertices (or the centre) with latitude/longitude fields and remove buttons */
+    renderVertexList() {
+        const s = this.shape;
+        const t = this.i18n;
+        const be = vmIsBackend();
+        const list = this.dialog.querySelector('.vm-shape-vertex-list');
+        const points = s.type === 'polygon' || s.type === 'line' ? s.vertices : (s.center ? [s.center] : []);
+        const center = !(s.type === 'polygon' || s.type === 'line');
+        this.dialog.querySelector('.vm-shape-vertices summary').textContent = vmT('shape_vertices', { count: points.length });
+        const field = (cls, label, value) => `<label class="vm-shape-coord"><span>${vmEscape(label)}</span><input type="number" step="any" class="${cls}${be ? ' rex-input' : ''}" value="${vmRoundCoord(value)}"></label>`;
+        list.innerHTML = points.map((p, i) => {
+            const name = center ? t.shape_center : vmT('shape_vertex', { n: i + 1 });
+            return `<li data-index="${i}"${center ? ' data-center="1"' : ''}><span class="vm-shape-vertex-name">${vmEscape(name)}</span>`
+                + field('vm-shape-lat', t.shape_lat, p[1]) + field('vm-shape-lng', t.shape_lng, p[0])
+                + (center ? '' : `<button type="button" class="${be ? 'rex-button' : 'vm-picker-btn'} vm-shape-remove"${be ? ' data-size="xs"' : ''} aria-label="${vmEscape(vmT('shape_remove', { n: i + 1 }))}">&times;</button>`)
+                + '</li>';
+        }).join('');
+    }
+
+    /** Short description of the shape for the footer */
+    shapeSummary() {
+        const s = this.shape;
+        const f = vmShapeToFeature(s);
+        if (!f) return this.i18n.shape_incomplete;
+        if (s.type === 'polygon' || s.type === 'line') return vmT('shape_summary_' + s.type, { count: s.vertices.length });
+        if (s.type === 'circle') return vmT('shape_summary_circle', { radius: Math.round(s.radius), center: vmFormatLatLng(s.center[1], s.center[0]) });
+        return vmFormatLatLng(s.center[1], s.center[0]);
+    }
+
+    /** Show the whole shape */
+    fitShape() {
+        const f = vmShapeToFeature(this.shape);
+        if (!f || !this.map) return false;
+        const drawn = vmExpandCircles(f).geometry;
+        const coords = drawn.type === 'Polygon' ? drawn.coordinates[0] : drawn.type === 'LineString' ? drawn.coordinates : [drawn.coordinates];
+        if (coords.length === 1) { this.map.jumpTo({ center: coords[0], zoom: 14 }); return true; }
+        const lngs = coords.map((c) => c[0]);
+        const lats = coords.map((c) => c[1]);
+        this.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 40, duration: 0, maxZoom: 16 });
+        return true;
     }
 
     markStyle(styleName) {
@@ -1166,6 +1529,9 @@ class VectorMapPicker {
         this.options = options || {};
         this.trigger = trigger || (input.getRootNode && input.getRootNode().activeElement) || document.activeElement;
         this.applyInputPickerOptions(input);
+        this.shapeTypes = vmParseShapeTypes(this.option(input, 'shapes', 'data-vector-picker-shapes'));
+        this.shapeMode = this.shapeTypes.length > 0;
+        this.initShapes(input);
         vmApplySchemeClass(this.dialog, vmIsDarkPage());
         vmWatchScheme();
         this.dialog.showModal();
@@ -1284,6 +1650,18 @@ class VectorMapPicker {
 
     confirmSelection() {
         const input = this.currentInput;
+        if (this.shapeMode && input) {
+            const feature = vmShapeToFeature(this.shape);
+            if (!feature) {
+                this.dialog.querySelector('.vm-shape-hint').textContent = this.i18n.shape_invalid;
+                return;
+            }
+            input.value = JSON.stringify(feature);
+            input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+            this.closeModal(feature);
+            return;
+        }
         if (!this.marker || !input) { this.closeModal(null); return; }
         const ll = this.marker.getLngLat();
         const result = { lat: Number(ll.lat.toFixed(6)), lng: Number(ll.lng.toFixed(6)) };
@@ -1295,6 +1673,7 @@ class VectorMapPicker {
 
     updateCoords() {
         const el = this.dialog && this.dialog.querySelector('.vm-picker-coords');
+        if (el && this.shapeMode && this.shape) { el.textContent = this.shapeSummary(); return; }
         if (el && this.marker) {
             const ll = this.marker.getLngLat();
             el.textContent = vmFormatLatLng(ll.lat, ll.lng);
@@ -1305,7 +1684,7 @@ class VectorMapPicker {
         // start: centre of Germany, or the value of the input
         let start = { lat: 51.1656, lng: 10.4515 };
         let zoom = 5.5;
-        const current = vmParseLatLng(input.value);
+        const current = this.shapeMode ? null : vmParseLatLng(input.value);
         if (current) {
             start = current;
             zoom = 14;
@@ -1337,9 +1716,16 @@ class VectorMapPicker {
             this.map.addControl(new maplibregl.NavigationControl());
             this.marker = new maplibregl.Marker({ draggable: true, color: '#d9534f' }).setLngLat([start.lng, start.lat]).addTo(this.map);
             this.marker.on('dragend', () => this.updateCoords());
-            this.map.on('click', (e) => { this.marker.setLngLat(e.lngLat); this.updateCoords(); });
+            this.map.on('click', (e) => {
+                if (this.shapeMode) { this.shapeClick(e.lngLat); return; }
+                this.marker.setLngLat(e.lngLat);
+                this.updateCoords();
+            });
+            // the drawing is no part of the style: add it again after style changes
+            this.map.on('style.load', () => this.drawShape());
             this.map.on('load', () => {
                 this.map.resize();
+                if (this.shapeMode) { this.drawShape(); this.fitShape(); }
                 vmSetLanguage(this.map, this.pickerLang());
                 this.applyCurrentPickerTheme();
             });
@@ -1352,12 +1738,23 @@ class VectorMapPicker {
             this.map.jumpTo({ center: [start.lng, start.lat], zoom });
             this.marker.setLngLat([start.lng, start.lat]);
             this.applyCurrentPickerTheme();
+            if (this.shapeMode) this.fitShape();
         }
+        this.syncShapeMarkers();
+        this.drawShape();
         this.updateCoords();
     }
 
     moveTo(lat, lng) {
         if (this.map) this.map.flyTo({ center: [lng, lat], zoom: 15 });
+        if (this.shapeMode) {
+            // a found place becomes the point or the centre of a circle that has none yet
+            if (this.shape.type === 'point' || (this.shape.type === 'circle' && !this.shape.center)) {
+                this.shape.center = [lng, lat];
+                this.shapeChanged();
+            }
+            return;
+        }
         if (this.marker) this.marker.setLngLat([lng, lat]);
         this.updateCoords();
     }
@@ -5425,7 +5822,8 @@ async function vmFetchGeoSource(src, refresh = false) {
 
 /** Points → markers of the source, the rest → its layers */
 function vmApplyGeoSource(el, map, src) {
-    const data = src.data;
+    // circles of the picker (Point + properties.radius) are drawn as areas
+    const data = vmExpandCircles(src.data);
     if (!data) return;
     const { cfg } = src;
     src.points = vmGeoJsonToMarkers(data, { mapping: cfg.map, popupProp: cfg.popup, filter: cfg.filter, source: src.key })
