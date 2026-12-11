@@ -1,0 +1,245 @@
+<?php
+
+namespace Klxm\Maps;
+
+use InvalidArgumentException;
+use Stringable;
+
+use function in_array;
+
+/**
+ * Fluent builder for a `<vectormap>` element – every method sets attributes, render() returns the escaped element.
+ *
+ *     echo Maps::map()
+ *         ->center(51.43, 6.77)->zoom(13)
+ *         ->marker(51.43, 6.77, '<strong>Hier</strong>')
+ *         ->style('positron')->theme('dark')
+ *         ->route(to: 'Duisburg Hbf', panel: true)
+ *         ->render();
+ */
+final class MapBuilder implements Stringable
+{
+    /** @var array<string, scalar|array<mixed>|null> */
+    private array $attributes = [];
+
+    /** @var list<array<string, mixed>> */
+    private array $markers = [];
+
+    private string $inner = '';
+
+    public function center(float $lat, float $lng): self
+    {
+        $point = new Point($lat, $lng);
+        $this->attributes['lat'] = $point->lat;
+        $this->attributes['lng'] = $point->lng;
+
+        return $this;
+    }
+
+    /** Centre from "lat,lng", an array or a Point (ignored when invalid) */
+    public function at(mixed $location): self
+    {
+        $point = Geo::parse($location);
+
+        return null === $point ? $this : $this->center($point->lat, $point->lng);
+    }
+
+    public function zoom(float $zoom): self
+    {
+        return $this->set('zoom', max(0.0, min(22.0, $zoom)));
+    }
+
+    /** Map style (liberty, positron, dark, versatiles-…, basemap-de…, satellite) or a theme name / style URL */
+    public function style(string $style): self
+    {
+        return $this->set('map-style', '' === $style ? null : $style);
+    }
+
+    public function theme(string $theme): self
+    {
+        return $this->set('theme', '' === $theme ? null : $theme);
+    }
+
+    /** Height: number → px, otherwise CSS ("60vh") */
+    public function height(int|string $height): self
+    {
+        return $this->set('height', (string) $height);
+    }
+
+    public function pitch(float $pitch): self
+    {
+        return $this->set('pitch', $pitch);
+    }
+
+    public function bearing(float $bearing): self
+    {
+        return $this->set('bearing', $bearing);
+    }
+
+    public function language(string $language): self
+    {
+        return $this->set('language', $language);
+    }
+
+    /** Marker with popup (HTML), colour, icon URL or HTML pin */
+    public function marker(float $lat, float $lng, ?string $popup = null, ?string $color = null, ?string $icon = null, ?string $html = null): self
+    {
+        $point = new Point($lat, $lng);
+        $this->markers[] = array_filter(
+            ['lat' => $point->lat, 'lng' => $point->lng, 'popup' => $popup, 'color' => $color, 'icon' => $icon, 'html' => $html],
+            static fn (mixed $v): bool => null !== $v && '' !== $v,
+        );
+
+        return $this;
+    }
+
+    /**
+     * Several markers at once: list of ['lat' => …, 'lng' => …, 'popup' => …].
+     *
+     * @param iterable<array<string, mixed>> $markers
+     */
+    public function markers(iterable $markers): self
+    {
+        foreach ($markers as $m) {
+            $point = Geo::parse($m);
+            if (null !== $point) {
+                $this->markers[] = ['lat' => $point->lat, 'lng' => $point->lng] + array_diff_key($m, ['lat' => 1, 'lng' => 1, 'lon' => 1]);
+            }
+        }
+
+        return $this;
+    }
+
+    public function cluster(bool $on = true): self
+    {
+        return $this->flag('cluster', $on);
+    }
+
+    /** Fit the view to all markers (default with several markers); false keeps centre and zoom */
+    public function fitBounds(bool $on = true): self
+    {
+        return $this->set('fit-bounds', $on ? null : 'false');
+    }
+
+    /**
+     * Route: start and destination as "lat,lng" or address, mode driving|walking|cycling, optionally the
+     * interactive panel (destination locked, without turn-by-turn steps).
+     */
+    public function route(?string $from = null, ?string $to = null, string $mode = 'driving', bool $panel = false, bool $toLocked = false, bool $steps = true, ?string $toPopup = null): self
+    {
+        if (!in_array($mode, ['driving', 'walking', 'cycling'], true)) {
+            throw new InvalidArgumentException('Unknown route mode "' . $mode . '", expected driving, walking or cycling.');
+        }
+        $this->set('route-from', $from)->set('route-to', $to)->set('route-mode', 'driving' === $mode ? null : $mode)->set('route-to-popup', $toPopup);
+        $this->flag('route-panel', $panel)->flag('route-to-locked', $toLocked)->flag('route-no-steps', !$steps);
+
+        return $this;
+    }
+
+    /** Button "open in map app" (google, apple, osm, waze; empty = all) */
+    public function mapApps(array $apps = [], ?string $target = null, ?string $label = null): self
+    {
+        return $this->set('map-apps', [] === $apps ? true : implode(',', $apps))->set('map-apps-target', $target)->set('map-apps-label', $label);
+    }
+
+    public function locate(bool $on = true): self
+    {
+        return $this->flag('locate', $on);
+    }
+
+    public function fullscreen(bool $on = true): self
+    {
+        return $this->flag('fullscreen', $on);
+    }
+
+    public function buildings3d(bool $on = true): self
+    {
+        return $this->flag('3d', $on);
+    }
+
+    /** Button to switch to the satellite image */
+    public function satellite(bool $on = true): self
+    {
+        return $this->flag('show-satellite', $on);
+    }
+
+    public function interactive(bool $on = true): self
+    {
+        return $this->set('interactive', $on ? null : 'false');
+    }
+
+    /** GeoJSON: URL or data (array → JSON), colour, opacity of areas, property for popups */
+    public function geojson(string|array $data, ?string $color = null, ?float $opacity = null, ?string $popup = null): self
+    {
+        return $this->set('geojson', $data)->set('geojson-color', $color)->set('geojson-opacity', $opacity)->set('geojson-popup', $popup);
+    }
+
+    /** Region group of the backend page "Regionen" (GeoJSON from the endpoint maps_regions) */
+    public function regions(string $key): self
+    {
+        return $this->set('geojson', Maps::endpoint('maps_regions', ['action' => 'geojson', 'key' => RegionGroupManager::sanitizeKey($key)]));
+    }
+
+    /** Points of interest from OpenStreetMap (Overpass filter like "amenity=charging_station") */
+    public function nearby(string $filter, int $radius = 1000, ?string $label = null, bool $locate = false): self
+    {
+        return $this->set('nearby', $filter)->set('nearby-radius', $radius)->set('nearby-label', $label)->flag('nearby-locate', $locate);
+    }
+
+    /** Info box inside the map (HTML) */
+    public function info(string $html, string $position = 'top-left', bool $closable = false): self
+    {
+        return $this->set('info-html', $html)->set('info-position', $position)->flag('info-closable', $closable);
+    }
+
+    /** Any further attribute of <vectormap> (see README) */
+    public function attr(string $name, string|int|float|bool|array|null $value = true): self
+    {
+        return $this->set($name, $value);
+    }
+
+    /** HTML inside the element (e.g. <template> for info windows) */
+    public function inner(string $html): self
+    {
+        $this->inner = $html;
+
+        return $this;
+    }
+
+    /** @return array<string, scalar|array<mixed>|null> */
+    public function attributes(): array
+    {
+        $attributes = $this->attributes;
+        if ([] !== $this->markers) {
+            $attributes['markers'] = $this->markers;
+        }
+
+        return $attributes;
+    }
+
+    public function render(): string
+    {
+        return Maps::tag($this->attributes(), $this->inner);
+    }
+
+    public function __toString(): string
+    {
+        return $this->render();
+    }
+
+    private function set(string $name, string|int|float|bool|array|null $value): self
+    {
+        if (null === $value) {
+            unset($this->attributes[$name]);
+        } else {
+            $this->attributes[$name] = $value;
+        }
+
+        return $this;
+    }
+
+    private function flag(string $name, bool $on): self
+    {
+        return $this->set($name, $on ? true : null);
+    }
+}

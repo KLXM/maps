@@ -1,1 +1,32 @@
 maps_title = Maps
+maps_perm = Maps
+maps_page_demo = Playground
+maps_page_themes = Themes
+maps_page_regions = Regions
+maps_page_settings = Settings
+
+maps_csrf = The form has expired. Please submit it again.
+maps_save = Save
+maps_fixed_in_code = Set in code (#[AsMapsSettings]).
+
+maps_style_gray = Gray
+maps_style_relief = Relief
+maps_style_satellite = Satellite
+maps_picker_no_theme = No theme
+maps_picker_placeholder = latitude,longitude
+
+maps_js_picker_button = Map
+maps_js_picker_title = Choose a place on the map
+maps_js_search_placeholder = Search address …
+maps_js_search = Search
+maps_js_locate = My location
+maps_js_locate_unsupported = The browser cannot determine the location.
+maps_js_locate_failed = The location could not be determined. Please check the permission in the browser.
+maps_js_close = Close
+maps_js_confirm = Apply
+maps_js_theme = Theme
+maps_js_no_theme = No theme
+maps_js_theme_vector_only = Themes only apply to vector styles.
+maps_js_style = Map style
+maps_js_buildings_3d = 3D buildings
+maps_js_style_satellite = Satellite

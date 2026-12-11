@@ -1,0 +1,376 @@
+<?php
+
+namespace Klxm\Maps;
+
+use Redaxo\Core\Core;
+use Redaxo\Core\Filesystem\Url;
+use Redaxo\Core\Translation\I18n;
+
+use function htmlspecialchars;
+use function in_array;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_string;
+use function json_encode;
+use function preg_match;
+use function str_contains;
+
+/**
+ * Public PHP API of the maps – for templates, modules and other addons.
+ *
+ *     echo Maps::tag(['lat' => 51.43, 'lng' => 6.77, 'zoom' => 13, 'locate' => true]);
+ *     echo Maps::map()->center(51.43, 6.77)->zoom(13)->marker(51.43, 6.77, 'Hier')->render();
+ *
+ * Assets are loaded automatically on pages containing a map or picker (setting load_frontend); tag(), map() and
+ * pickerAttributes() make sure they are loaded on that page even when the setting is off.
+ */
+final class Maps
+{
+    /** Assets of the current request are needed (a map/picker was rendered via the API) */
+    private static bool $needed = false;
+
+    /** Assets of the current request were already written into the page */
+    private static bool $written = false;
+
+    /** Markers in the HTML that need the assets */
+    public const array MARKERS = ['<vectormap', '<vector-map', 'data-vector-picker="1"', "data-vector-picker='1'"];
+
+    /**
+     * `<vectormap …>` element. Attribute values are escaped; true → bare attribute, false/null → omitted,
+     * arrays → JSON (e.g. markers). $inner is HTML (e.g. an info window) and inserted as is.
+     *
+     * @param array<string, scalar|array<mixed>|null> $attributes
+     */
+    public static function tag(array $attributes, string $inner = ''): string
+    {
+        self::needAssets();
+
+        return self::element('vectormap', $attributes, $inner);
+    }
+
+    /** Fluent builder: Maps::map()->center(51.43, 6.77)->zoom(13)->marker(…)->render() */
+    public static function map(): MapBuilder
+    {
+        return new MapBuilder();
+    }
+
+    /**
+     * HTML element with escaped attributes (pure, no assets).
+     *
+     * @param array<string, scalar|array<mixed>|null> $attributes
+     */
+    public static function element(string $name, array $attributes, string $inner = ''): string
+    {
+        $html = '<' . $name;
+        foreach ($attributes as $key => $value) {
+            $key = (string) $key;
+            if (null === $value || false === $value || 1 !== preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:.-]*$/', $key)) {
+                continue;
+            }
+            if (true === $value) {
+                $html .= ' ' . $key;
+                continue;
+            }
+            $html .= ' ' . $key . '="' . self::escape(self::attributeValue($value)) . '"';
+        }
+
+        return $html . '>' . $inner . '</' . $name . '>';
+    }
+
+    /** @param scalar|array<mixed> $value */
+    public static function attributeValue(mixed $value): string
+    {
+        return match (true) {
+            is_array($value) => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION),
+            is_bool($value) => $value ? 'true' : 'false',
+            is_float($value) => rtrim(rtrim(sprintf('%.7F', $value), '0'), '.'),
+            default => (string) $value,
+        };
+    }
+
+    public static function escape(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+    }
+
+    /**
+     * Map styles: key → label (in the language of the backend user).
+     *
+     * @return array<string, string>
+     */
+    public static function styles(): array
+    {
+        $styles = Settings::STYLES;
+        $styles['basemap-de-gray'] = 'basemap.de ' . I18n::rawMsg('maps_style_gray');
+        $styles['basemap-de-relief'] = 'basemap.de ' . I18n::rawMsg('maps_style_relief');
+        $styles['satellite'] = I18n::rawMsg('maps_style_satellite');
+
+        return $styles;
+    }
+
+    /**
+     * Themes: built-in and custom ones, key → label.
+     *
+     * @return array<string, string>
+     */
+    public static function themes(): array
+    {
+        return ThemeManager::getThemeChoices(false);
+    }
+
+    /**
+     * Address search on the server (Nominatim, cached).
+     *
+     * @return list<array{label: string, lat: float, lng: float}>
+     */
+    public static function geocode(string $query, string $language = 'de'): array
+    {
+        $out = [];
+        foreach (Geo::geocode($query, $language) as $result) {
+            $out[] = ['label' => $result->label, 'lat' => $result->point->lat, 'lng' => $result->point->lng];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Data attributes that turn a text input into a picker (button + map dialog, value "lat,lng").
+     *
+     * Options: style (map style), theme (preselected theme), themes (true = all, false = none, or key → label),
+     * zoom (start zoom without a value), language (map labels), button (false = no button, open via JS API).
+     *
+     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool} $options
+     * @return array<string, string>
+     */
+    public static function pickerAttributes(array $options = []): array
+    {
+        self::needAssets();
+        $themes = $options['themes'] ?? true;
+        if (true === $themes) {
+            $themes = self::themes();
+        }
+        $attributes = [
+            'data-vector-picker' => '1',
+            'data-vector-picker-style' => (string) ($options['style'] ?? MapsAddon::instance()->setting('default_style')),
+            'data-vector-picker-theme' => (string) ($options['theme'] ?? MapsAddon::instance()->setting('default_theme')),
+            'data-vector-picker-themes' => (string) json_encode(is_array($themes) ? $themes : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'autocomplete' => 'off',
+        ];
+        if (isset($options['zoom'])) {
+            $attributes['data-vector-picker-zoom'] = self::attributeValue((float) $options['zoom']);
+        }
+        if (isset($options['language']) && 1 === preg_match('/^[a-z]{2}$/', $options['language'])) {
+            $attributes['data-vector-picker-language'] = $options['language'];
+        }
+        if (false === ($options['button'] ?? true)) {
+            $attributes['data-vector-picker-button'] = '0';
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Complete text input with picker (frontend forms, own backend pages).
+     *
+     * @param array<string, scalar|null> $attributes further attributes (id, class, required …)
+     * @param array<string, mixed> $options see pickerAttributes()
+     */
+    public static function picker(string $name, string $value = '', array $attributes = [], array $options = []): string
+    {
+        $attrs = ['type' => 'text', 'name' => $name, 'value' => $value, 'placeholder' => I18n::rawMsg('maps_picker_placeholder')] + $attributes + self::pickerAttributes($options);
+        $html = '<input';
+        foreach ($attrs as $k => $v) {
+            if (null === $v || false === $v) {
+                continue;
+            }
+            $html .= ' ' . self::escape((string) $k) . (true === $v ? '' : '="' . self::escape((string) $v) . '"');
+        }
+
+        return $html . '>';
+    }
+
+    /**
+     * `<link>`/`<script>` tags of the maps (CSP-safe: no inline script, the configuration travels in data
+     * attributes of the loader). For pages that add maps or pickers dynamically, e.g. a frontend editor.
+     * Repeated calls in one request return the tags only once.
+     */
+    public static function assets(): string
+    {
+        self::$written = true;
+        $attrs = ['defer' => true, 'src' => self::assetUrl('build/vectormaps.js')] + self::loaderAttributes();
+        $script = '<script';
+        foreach ($attrs as $k => $v) {
+            $script .= ' ' . $k . (true === $v ? '' : '="' . self::escape((string) $v) . '"');
+        }
+
+        return '<link rel="stylesheet" href="' . self::escape(self::assetUrl('maplibre/maplibre-gl.css')) . '">' . "\n"
+            . '<link rel="stylesheet" href="' . self::escape(self::assetUrl('build/vectormaps.css')) . '">' . "\n"
+            . $script . '></script>' . "\n";
+    }
+
+    /**
+     * Configuration of the JS component: endpoints, base styles of the custom themes, texts, language, default style
+     * and theme. In the backend it travels as rex.maps (Asset::setJsProperty), in the frontend as data attributes of
+     * the loader script.
+     *
+     * @return array<string, string|array<string, string>>
+     */
+    public static function jsConfig(): array
+    {
+        $addon = MapsAddon::instance();
+        $config = [
+            'proxy' => self::endpoint('maps_proxy'),
+            'theme' => self::endpoint('maps_theme'),
+            'bases' => ThemeManager::getBaseStyleMap(),
+            'i18n' => self::jsTexts(),
+            'style' => (string) $addon->setting('default_style'),
+        ];
+        if (null !== Core::getUser()) {
+            // address search of the own server only for logged-in users (rate limit of Nominatim)
+            $config['geocode'] = self::endpoint('maps_geocode');
+        }
+        if ('' !== $language = $addon->language()) {
+            $config['lang'] = $language;
+        }
+        if ('' !== $theme = (string) $addon->setting('default_theme')) {
+            $config['theme_default'] = $theme;
+        }
+
+        return $config;
+    }
+
+    /**
+     * jsConfig() as data attributes of the loader script.
+     *
+     * @return array<string, string>
+     */
+    public static function loaderAttributes(): array
+    {
+        $names = ['proxy' => 'data-maps-proxy', 'theme' => 'data-maps-theme', 'geocode' => 'data-maps-geocode', 'bases' => 'data-maps-bases',
+            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default'];
+        $attrs = [];
+        foreach (self::jsConfig() as $key => $value) {
+            if (isset($names[$key])) {
+                $attrs[$names[$key]] = is_array($value) ? (string) json_encode((object) $value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : $value;
+            }
+        }
+
+        return $attrs;
+    }
+
+    /** @return array<string, string> texts of the picker and the map controls */
+    public static function jsTexts(): array
+    {
+        $texts = [];
+        foreach (['picker_button', 'picker_title', 'search_placeholder', 'search', 'locate', 'locate_unsupported', 'locate_failed',
+            'close', 'confirm', 'theme', 'no_theme', 'theme_vector_only', 'style', 'buildings_3d', 'style_satellite'] as $key) {
+            $texts[$key] = I18n::rawMsg('maps_js_' . $key);
+        }
+
+        return $texts;
+    }
+
+    /** The current page needs the assets (also when load_frontend is off) */
+    public static function needAssets(): void
+    {
+        self::$needed = true;
+    }
+
+    public static function assetsNeeded(): bool
+    {
+        return self::$needed;
+    }
+
+    /** Does the HTML contain a map or picker? */
+    public static function containsMap(string $html): bool
+    {
+        foreach (self::MARKERS as $marker) {
+            if (str_contains($html, $marker)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Output filter of the frontend: stylesheets before </head>, loader before </body> – only on pages with a map
+     * or picker, and only if the setting load_frontend is on or the API was used on this page.
+     */
+    public static function filter(string $html): string
+    {
+        if (self::$written || !self::containsMap($html) || (!self::$needed && !MapsAddon::instance()->setting('load_frontend'))) {
+            return $html;
+        }
+        // already included by hand (Maps::assets() in the template)
+        if (str_contains($html, '/vectormaps.js') || str_contains($html, '/vectormaps.min.js')) {
+            return $html;
+        }
+        $tags = self::assets();
+        [$css, $js] = [substr($tags, 0, (int) strpos($tags, '<script')), substr($tags, (int) strpos($tags, '<script'))];
+        $html = str_contains($html, '</head>') ? preg_replace('~</head>~i', $css . '</head>', $html, 1) ?? $html : $css . $html;
+
+        return str_contains($html, '</body>') ? preg_replace('~</body>(?!.*</body>)~is', $js . '</body>', $html, 1) ?? $html : $html . $js;
+    }
+
+    /**
+     * Public address of an endpoint (api function), path-absolute ("/index.php?rex-api-call=…", also in a subfolder);
+     * the browser resolves it against the page.
+     *
+     * @param array<string, string|int> $params
+     */
+    public static function endpoint(string $api, array $params = []): string
+    {
+        return self::basePath() . 'index.php?' . http_build_query(['rex-api-call' => $api] + $params, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * Address of an asset of the addon (path-absolute), in the frontend the minified file if present, with a version
+     * from the file date.
+     */
+    public static function assetUrl(string $file, ?bool $min = null): string
+    {
+        $addon = MapsAddon::instance();
+        $min ??= !Core::isBackend() || !Core::isDebugMode();
+        if ($min) {
+            $minFile = (string) preg_replace('/\.(js|css)$/', '.min.$1', $file);
+            if ($minFile !== $file && is_file($addon->getAssetsPath($minFile))) {
+                $file = $minFile;
+            }
+        }
+        $path = $addon->getAssetsPath($file);
+        $url = (string) preg_replace('~^(\.\.?/)+~', '', Url::addonAssets('maps', $file));
+
+        return self::basePath() . $url . (is_file($path) ? '?v=' . substr(md5((string) filemtime($path)), 0, 8) : '');
+    }
+
+    /** Path of the frontend root with a trailing slash ("/" or "/subfolder/") */
+    public static function basePath(): string
+    {
+        if (Core::hasRequest()) {
+            $path = Core::getRequest()->getBasePath();
+            if (Core::isBackend()) {
+                $path = substr($path, 0, (int) strrpos($path, '/'));
+            }
+
+            return rtrim($path, '/') . '/';
+        }
+        $base = Core::getProject()->baseUrl;
+
+        return null === $base ? '/' : rtrim((string) parse_url($base, PHP_URL_PATH), '/') . '/';
+    }
+
+    /** Is this a valid style or theme key? */
+    public static function isStyle(string $key): bool
+    {
+        return isset(Settings::STYLES[$key]) || in_array($key, array_keys(self::themes()), true);
+    }
+
+    /** @internal tests */
+    public static function resetState(): void
+    {
+        self::$needed = false;
+        self::$written = false;
+    }
+}

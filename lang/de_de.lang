@@ -1,1 +1,32 @@
 maps_title = Karten
+maps_perm = Karten (Maps)
+maps_page_demo = Spielwiese
+maps_page_themes = Themes
+maps_page_regions = Regionen
+maps_page_settings = Einstellungen
+
+maps_csrf = Das Formular ist abgelaufen. Bitte noch einmal absenden.
+maps_save = Speichern
+maps_fixed_in_code = Im Code festgelegt (#[AsMapsSettings]).
+
+maps_style_gray = Grau
+maps_style_relief = Relief
+maps_style_satellite = Satellit
+maps_picker_no_theme = Kein Theme
+maps_picker_placeholder = Breitengrad,Längengrad
+
+maps_js_picker_button = Karte
+maps_js_picker_title = Ort auf der Karte wählen
+maps_js_search_placeholder = Adresse suchen …
+maps_js_search = Suchen
+maps_js_locate = Mein Standort
+maps_js_locate_unsupported = Der Browser kann den Standort nicht ermitteln.
+maps_js_locate_failed = Der Standort konnte nicht ermittelt werden. Bitte die Freigabe im Browser prüfen.
+maps_js_close = Schließen
+maps_js_confirm = Übernehmen
+maps_js_theme = Theme
+maps_js_no_theme = Kein Theme
+maps_js_theme_vector_only = Themes wirken nur auf Vektorstile.
+maps_js_style = Kartenstil
+maps_js_buildings_3d = 3D-Gebäude
+maps_js_style_satellite = Satellit
