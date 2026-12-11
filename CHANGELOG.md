@@ -2,6 +2,7 @@
 
 ## 1.0.0-beta.3 – 2026-12-11
 
+- Vollbild-Knopf: gleich groß wie die Zoom-Knöpfe darüber und im dunklen Modus nicht mehr hell (der Filter für die Symbole von MapLibre traf auch ihn).
 - Popups bleiben ganz in der Karte: Öffnet sich ein Popup am Rand (z. B. „3 Orte an dieser Adresse“), verschiebt sich die Karte, bis es vollständig zu sehen ist. Lange Listen mehrerer Orte scrollen im Popup und passen sich der Höhe der Karte an.
 
 ## 1.0.0-beta.2 – 2026-12-11
