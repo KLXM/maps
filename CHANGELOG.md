@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-beta.4 – 2026-12-11
+
+- Vollbild-Knopf sitzt in derselben Gruppe wie Zoom und Kompass (ein Rahmen, gleiche Trennlinien) statt als eigene Box darunter; das Symbol ist mittig und so groß wie Plus und Minus. Steht er in einer anderen Ecke (`fullscreen-position`), bleibt er eine eigene Gruppe.
+
 ## 1.0.0-beta.3 – 2026-12-11
 
 - Vollbild-Knopf: gleich groß wie die Zoom-Knöpfe darüber und im dunklen Modus nicht mehr hell (der Filter für die Symbole von MapLibre traf auch ihn).

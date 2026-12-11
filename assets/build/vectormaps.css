@@ -617,6 +617,13 @@ vector-map .maplibregl-ctrl-group button + button {
     border-top: 1px solid var(--vm-border-soft);
 }
 
+/* the group buttons of maps are display: block; centre the drawn icon like the MapLibre icons */
+:is(vectormap, vector-map) .maplibregl-ctrl-group .vm-fs-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 vectormap .maplibregl-ctrl-group button:hover,
 vector-map .maplibregl-ctrl-group button:hover {
     background-color: var(--vm-nav-hover-bg);

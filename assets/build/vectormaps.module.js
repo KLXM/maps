@@ -3101,7 +3101,9 @@ function vmBuildMap(el) {
     // Optional: Fullscreen-Control
     if (el.hasAttribute('fullscreen')) {
         const fsPos = vmNormalizeControlPosition(el.getAttribute('fullscreen-position'), controlsPos);
-        map.addControl(new VMFullscreenControl(), fsPos);
+        const fs = new VMFullscreenControl();
+        map.addControl(fs, fsPos);
+        fs.joinNavigation();
     }
 
     if (el.hasAttribute('locate')) {
@@ -5517,7 +5519,7 @@ class VMFullscreenControl {
     onAdd(map) {
         this.map = map;
         const container = document.createElement('div');
-        container.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+        container.className = 'maplibregl-ctrl maplibregl-ctrl-group vm-fs-ctrl';
 
         const btn = document.createElement('button');
         btn.className = 'maplibregl-ctrl-icon vm-fs-btn';
@@ -5525,11 +5527,12 @@ class VMFullscreenControl {
         btn.title = vmT('fullscreen');
         btn.setAttribute('aria-label', vmT('fullscreen'));
         btn.setAttribute('aria-pressed', 'false');
-        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true" focusable="false"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
 
         btn.addEventListener('click', () => this.toggleFullscreen());
         container.appendChild(btn);
 
+        this.container = container;
         this.fullscreenBtn = btn;
         this._onChange = () => this.updateButton();
         this._onKey = (e) => { if (e.key === 'Escape' && this.target().classList.contains('vm-fs-pseudo')) this.setPseudo(false); };
@@ -5586,7 +5589,20 @@ class VMFullscreenControl {
         requestAnimationFrame(() => { try { this.map.resize(); } catch (_) { /* Karte entfernt */ } });
     }
 
+    /**
+     * Directly below the zoom buttons (same corner), the button moves into their group: one column with one
+     * frame instead of a second box.
+     */
+    joinNavigation() {
+        const prev = this.container?.previousElementSibling;
+        if (!prev || !prev.querySelector('.maplibregl-ctrl-zoom-in')) return;
+        prev.appendChild(this.fullscreenBtn);
+        this.container.remove();
+    }
+
     onRemove() {
+        this.fullscreenBtn?.remove();
+        this.container?.remove();
         document.removeEventListener('fullscreenchange', this._onChange);
         document.removeEventListener('webkitfullscreenchange', this._onChange);
         document.removeEventListener('keydown', this._onKey);
