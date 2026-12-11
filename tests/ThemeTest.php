@@ -104,4 +104,42 @@ final class ThemeTest extends TestCase
         self::assertSame('rgb(0,0,0)', Theme::mix('rgb(0,0,0)', '#ffffff', 0.5));
         self::assertEqualsWithDelta(21.0, Theme::contrast('#000', '#fff'), 1e-9);
     }
+
+    public function testBuiltInThemesMatchTheComponent(): void
+    {
+        $js = (string) file_get_contents(dirname(__DIR__) . '/assets/build/vectormaps.module.js');
+        $block = substr($js, (int) strpos($js, 'const VM_BUILT_IN_THEMES = {'));
+        $block = substr($block, 0, (int) strpos($block, "\n};"));
+        preg_match_all("/\n    (\\w+): \\{\n        label: '[^']*',\n        colors: \\{(.*?)\n        \\},/s", $block, $themes, PREG_SET_ORDER);
+        $parsed = [];
+        foreach ($themes as [, $name, $body]) {
+            preg_match_all("/(\\w+):\\s+'(#[0-9a-f]+)'/", $body, $pairs, PREG_SET_ORDER);
+            foreach ($pairs as [, $key, $value]) {
+                $parsed[$name][$key] = $value;
+            }
+        }
+        self::assertSame(Theme::BUILT_IN, $parsed);
+    }
+
+    public function testResolve(): void
+    {
+        self::assertSame(Theme::derive(Theme::BUILT_IN['redaxo']), Theme::resolve('redaxo'));
+        self::assertSame(Theme::derive(Theme::BUILT_IN['dark']), Theme::resolve('redaxo', true), 'built-in themes turn into "dark"');
+        self::assertSame(Theme::derive([]), Theme::resolve('auto'));
+        self::assertSame(Theme::darkVariant([]), Theme::resolve('', true));
+        self::assertSame(Theme::darkVariant(['land' => '#ffffff']), Theme::resolve(['land' => '#ffffff'], true));
+
+        $custom = static fn (string $name): ?array => match ($name) {
+            'brand' => ['colors' => ['land' => '#fafafa', 'accent' => '#c00000'], 'dark' => 'brand-night'],
+            'brand-night' => ['colors' => ['land' => '#101010']],
+            'plain' => ['colors' => ['land' => '#fafafa']],
+            'loop' => ['colors' => ['land' => '#fafafa'], 'dark' => 'loop'],
+            default => null,
+        };
+        self::assertSame('#fafafa', Theme::resolve('brand', false, $custom)['land']);
+        self::assertSame('#101010', Theme::resolve('brand', true, $custom)['land'], 'dark counterpart of a custom theme');
+        self::assertSame(Theme::darkVariant(['land' => '#fafafa']), Theme::resolve('plain', true, $custom));
+        self::assertSame(Theme::darkVariant(['land' => '#fafafa']), Theme::resolve('loop', true, $custom));
+        self::assertSame(Theme::derive([]), Theme::resolve('unknown', false, $custom));
+    }
 }

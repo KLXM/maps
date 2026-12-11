@@ -4,6 +4,7 @@ namespace Klxm\Maps;
 
 use Klxm\Maps\Profile\Profiles;
 use Klxm\Maps\Source\Sources;
+use Klxm\Maps\Svg\SvgMaps;
 use Redaxo\Core\Core;
 use Redaxo\Core\Filesystem\Url;
 use Redaxo\Core\Translation\I18n;
@@ -436,6 +437,113 @@ final class Maps
         $base = Core::getProject()->baseUrl;
 
         return null === $base ? '/' : rtrim((string) parse_url($base, PHP_URL_PATH), '/') . '/';
+    }
+
+    /**
+     * Street map as SVG, rendered on the server – no JavaScript, for PDFs (dompdf), e-mails, preview images or pages
+     * without scripts. Vector tiles of OpenFreeMap come through the proxy cache of the server; colours from a theme
+     * ('auto' = default theme of the settings, a built-in or custom theme name, or own colours as array like
+     * theme-colors). Markers: ['lat' => …, 'lng' => …, 'title' => …, 'label' => …, 'color' => '#…', 'url' => …] or Point.
+     *
+     * Options: dark (true = dark theme, 'auto' = light with a prefers-color-scheme style for standalone files),
+     * labels (false = no names), print (dompdf-safe: generic font, square line ends), language (names, e.g. 'de'),
+     * title (accessible name). The finished SVG is cached for a week.
+     *
+     *     echo Maps::static(new Point(50.9413, 6.9583), 15, 800, 450, 'auto', [['lat' => 50.9413, 'lng' => 6.9583, 'label' => 'Dom']]);
+     *
+     * @param string|array<string, mixed> $theme
+     * @param list<array<string, mixed>|Point> $markers
+     * @param array<string, mixed> $options
+     */
+    public static function static(Point $center, int|float $zoom, int $width, int $height, string|array $theme = 'auto', array $markers = [], array $options = []): string
+    {
+        return SvgMaps::street($center, (float) $zoom, $width, $height, $theme, $markers, $options);
+    }
+
+    /**
+     * Address of the same map as SVG image (endpoint maps_svg, signed – only addresses of this server are rendered).
+     *
+     * @param string|array<string, mixed> $theme
+     * @param list<array<string, mixed>|Point> $markers
+     * @param array<string, mixed> $options see static()
+     */
+    public static function staticUrl(Point $center, int|float $zoom, int $width, int $height, string|array $theme = 'auto', array $markers = [], array $options = []): string
+    {
+        return SvgMaps::url(['kind' => 'street'] + SvgMaps::streetParams($center, (float) $zoom, $width, $height, $theme, $markers, $options));
+    }
+
+    /**
+     * The map as image: <img> (lazy, with size and alternative text) – with option dark => 'auto' a <picture> whose
+     * dark source follows prefers-color-scheme. CSP-safe, no script; e.g. as preview that loads the interactive map
+     * on click.
+     *
+     * @param string|array<string, mixed> $theme
+     * @param list<array<string, mixed>|Point> $markers
+     * @param array<string, mixed> $options see static(), plus alt and class
+     */
+    public static function staticImage(Point $center, int|float $zoom, int $width, int $height, string|array $theme = 'auto', array $markers = [], array $options = []): string
+    {
+        $alt = is_string($options['alt'] ?? null) ? $options['alt'] : (string) ($options['title'] ?? I18n::rawMsg('maps_svg_title', (string) $center));
+        $class = is_string($options['class'] ?? null) ? $options['class'] : 'vm-svg-image';
+        $auto = 'auto' === ($options['dark'] ?? false);
+        unset($options['alt'], $options['class']);
+        $light = self::staticUrl($center, $zoom, $width, $height, $theme, $markers, ['dark' => $auto ? false : ($options['dark'] ?? false)] + $options);
+        $img = '<img src="' . self::escape($light) . '" width="' . $width . '" height="' . $height . '" alt="' . self::escape($alt) . '" class="' . self::escape($class) . '" loading="lazy" decoding="async">';
+        if (!$auto) {
+            return $img;
+        }
+        $dark = self::staticUrl($center, $zoom, $width, $height, $theme, $markers, ['dark' => true] + $options);
+
+        return '<picture><source media="(prefers-color-scheme: dark)" srcset="' . self::escape($dark) . '">' . $img . '</picture>';
+    }
+
+    /**
+     * Region group as accessible SVG, rendered on the server: every region a link with its name (if it has one),
+     * names as labels, colours of the group, attribution of the boundaries. Transparent by default – fits light and
+     * dark pages; classes vm-svg-region, vm-svg-area, vm-svg-outline, vm-svg-label for own CSS.
+     *
+     * Options: width (800), height (default: from the shape), title, labels, place_labels, links (false = no links),
+     * background (true = land colour of the theme), theme, dark, print (dompdf-safe; with background),
+     * figure (true: <figure> with the SVG, a list of the regions as alternative and the attribution).
+     * Empty string if the group does not exist.
+     *
+     * @param array<string, mixed> $options
+     */
+    public static function regionsSvg(string $key, array $options = []): string
+    {
+        $svg = SvgMaps::regions($key, $options);
+        if (null === $svg) {
+            return '';
+        }
+        if (true !== ($options['figure'] ?? false)) {
+            return $svg;
+        }
+        $group = RegionGroupManager::get($key) ?? [];
+        $items = '';
+        foreach ((array) ($group['payload']['regions'] ?? []) as $region) {
+            if (!is_array($region)) {
+                continue;
+            }
+            $name = (string) ($region['name'] ?? '');
+            $url = (string) ($region['url'] ?? '');
+            $items .= '<li>' . ('' !== $url ? '<a href="' . self::escape($url) . '">' . self::escape($name) . '</a>' : self::escape($name)) . '</li>';
+        }
+        $attribution = SvgMaps::regionAttribution(is_array($group['geojson'] ?? null) ? $group['geojson'] : []);
+
+        return '<figure class="vm-svg-figure">' . $svg . '<figcaption>'
+            . ('' !== $items ? '<ul class="vm-svg-list" aria-label="' . self::escape(I18n::rawMsg('maps_svg_regions')) . '">' . $items . '</ul>' : '')
+            . ('' !== $attribution ? '<p class="vm-svg-attribution">' . self::escape($attribution) . '</p>' : '')
+            . '</figcaption></figure>';
+    }
+
+    /**
+     * Address of a region group as SVG image (endpoint maps_svg, signed).
+     *
+     * @param array<string, mixed> $options see regionsSvg()
+     */
+    public static function regionsUrl(string $key, array $options = []): string
+    {
+        return SvgMaps::url(['kind' => 'regions', 'key' => RegionGroupManager::sanitizeKey($key)] + SvgMaps::regionParams($options));
     }
 
     /** Is this a valid style or theme key? */

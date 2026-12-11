@@ -317,6 +317,22 @@ final class Proxy
         return 'fetched';
     }
 
+    /**
+     * Content of a URL for the server itself (vector tiles of Maps::static()): through warm() – same whitelist, cache
+     * and upstream pause as the browser – then from the cache; an expired copy if the upstream fails. Null if the
+     * URL is not allowed or nothing is cached.
+     */
+    public static function fetch(string $url): ?string
+    {
+        if ('forbidden' === self::warm($url)) {
+            return null;
+        }
+        $file = self::cachedFile($url);
+        $content = null !== $file ? @file_get_contents($file) : false;
+
+        return is_string($content) ? $content : null;
+    }
+
     private static function fetchAndCache(string $url, string $cacheBase, array $allowedDomains, int $ttl, ?string $stale): never
     {
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));

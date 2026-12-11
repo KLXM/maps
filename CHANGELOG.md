@@ -3,6 +3,12 @@
 ## Unveröffentlicht
 
 - Kachel-Cache des Proxys liegt jetzt im Datenordner des AddOns statt im Cache-Ordner: „Cache löschen“ und Deploys leeren ihn nicht mehr, vorgefüllte Gebiete bleiben. Aufgeräumt wird über die Seite „Cache“, den Cronjob und `maps:cache:clean`.
+- Karten als SVG ohne JavaScript: `Maps::static()` zeichnet eine Straßenkarte auf dem Server (Vektorkacheln von
+  OpenFreeMap über den Proxy-Cache, Farben aus den Themes, hell und dunkel, Marker mit Beschriftung, Orts-, Straßen-
+  und Gewässernamen, Quellenvermerk); `Maps::staticImage()` / `staticUrl()` liefern sie als Bild über den neuen
+  Endpunkt `maps_svg` (nur vom Server signierte Adressen, ETag, Cache). `Maps::regionsSvg()` / `regionsUrl()` zeigen
+  eine Regionen-Gruppe als zugängliches SVG (Regionen als Links, Namen, Liste als Alternative). Für PDFs mit dompdf
+  gibt es einen Druckmodus (`print`).
 - Filter und Suche über die Orte: `marker-search` (Suchfeld über Titel, Adresse, Kategorie und Popup-Text),
   `marker-filter` (Schalter je Kategorie, gleicher Zustand wie die Legende) und `marker-near` („In meiner Nähe“:
   Standort aus dem Browser ohne Serveranfrage, Liste nach Entfernung sortiert mit Entfernungsangaben). Wirkt auf
