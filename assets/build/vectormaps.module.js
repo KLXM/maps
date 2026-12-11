@@ -4420,6 +4420,8 @@ function vmSetMarkerData(el, map, initial) {
     state.cats = cats;
     state.deferred = false;
     state.groups = vmGroupMarkers(visible, VM_STACK_METERS).map((grp) => grp.map((i) => visible[i].index));
+    // data version: features of the source carry it, so stale features (setData is async) are never read with new groups
+    state.version = (state.version || 0) + 1;
     vmCollapseSpider(el, false);
     vmCloseMarkerPopup(el, false);
     // markers changed: proxies are rebuilt
@@ -4441,7 +4443,7 @@ function vmSetMarkerData(el, map, initial) {
         return {
             type: 'Feature',
             properties: {
-                g: gi, n: g.length, lat: first.lat, custom: g.length === 1 && first.html ? 1 : 0,
+                g: gi, v: state.version, n: g.length, lat: first.lat, custom: g.length === 1 && first.html ? 1 : 0,
                 shape: sym.shape, fill: sym.fill, stroke: sym.stroke, icon: encodeURIComponent(sym.icon), ic: sym.iconColor,
                 w: sym.w, h: sym.h, anchor: sym.anchor, top: g.length > 1 ? 1 : 0,
             },
@@ -4831,6 +4833,8 @@ function vmSyncMarkerDom(el) {
     const seen = new Map();
     let features = [];
     try { features = map.querySourceFeatures(state.src); } catch (_) { return; }
+    // the worker has not applied the latest setData yet (search, filter): wait for its sourcedata event
+    if (features.some((f) => f.properties && !f.properties.cluster && f.properties.v !== state.version)) return;
     for (const f of features) {
         const p = f.properties || {};
         const key = p.cluster ? 'c' + p.cluster_id : 'g' + p.g;

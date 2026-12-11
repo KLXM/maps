@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Behoben: Suche oder Filter über viele Orte warfen „Cannot read properties of undefined (reading 'map')“ – die Bedienelemente für die Tastatur wurden aus noch nicht aktualisierten Kartendaten gebaut. Sie warten jetzt auf die neuen Daten.
 - Kachel-Cache des Proxys liegt jetzt im Datenordner des AddOns statt im Cache-Ordner: „Cache löschen“ und Deploys leeren ihn nicht mehr, vorgefüllte Gebiete bleiben. Aufgeräumt wird über die Seite „Cache“, den Cronjob und `maps:cache:clean`.
 - Karten als SVG ohne JavaScript: `Maps::static()` zeichnet eine Straßenkarte auf dem Server (Vektorkacheln von
   OpenFreeMap über den Proxy-Cache, Farben aus den Themes, hell und dunkel, Marker mit Beschriftung, Orts-, Straßen-
