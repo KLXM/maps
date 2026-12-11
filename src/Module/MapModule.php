@@ -7,6 +7,7 @@ use Klxm\Maps\Form\StyleChoices;
 use Klxm\Maps\Form\ThemeChoices;
 use Klxm\Maps\Maps;
 use Klxm\Maps\Point;
+use Klxm\Maps\Profile\ProfileChoices;
 use Override;
 use Redaxo\Core\Content\AsModule;
 use Redaxo\Core\Content\Module;
@@ -28,6 +29,9 @@ final class MapModule extends Module
 {
     #[Location(new Translatable('maps_module_location'), note: new Translatable('maps_module_location_note'), required: true)]
     public ?Point $location = null;
+
+    #[Choice(new Translatable('maps_module_profile'), note: new Translatable('maps_module_profile_note'), choices: new ProfileChoices())]
+    public string $profile = '';
 
     #[Text(new Translatable('maps_module_title'), note: new Translatable('maps_module_title_note'), maxLength: 160)]
     public string $title = '';
@@ -65,12 +69,22 @@ final class MapModule extends Module
         if (null === $this->location) {
             return '';
         }
-        $map = Maps::map()
-            ->center($this->location->lat, $this->location->lng)
-            ->zoom($this->zoom)
-            ->height($this->height)
-            ->locate($this->locate)
-            ->fullscreen($this->fullscreen);
+        $map = Maps::map()->center($this->location->lat, $this->location->lng);
+        if ('' === $this->profile) {
+            $map->zoom($this->zoom)->height($this->height)->locate($this->locate)->fullscreen($this->fullscreen);
+        } else {
+            // with a profile: the profile decides; only changed values and switched-on options of the module win
+            $map->profile($this->profile);
+            if (14 !== $this->zoom) {
+                $map->zoom($this->zoom);
+            }
+            if (400 !== $this->height) {
+                $map->height($this->height);
+            }
+            if ($this->locate) {
+                $map->locate();
+            }
+        }
         if ('' !== $this->style) {
             $map->style($this->style);
         }

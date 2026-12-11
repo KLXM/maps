@@ -1,0 +1,90 @@
+/* maps – profile builder of the backend page "Profile" (maps/profiles): layout only, look from the core tokens */
+
+.maps-pb-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--rex-gutter);
+    align-items: start;
+}
+
+@media (min-width: 1100px) {
+    .maps-pb-layout {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+
+    .maps-pb-side {
+        position: sticky;
+        top: var(--rex-gutter);
+    }
+}
+
+.maps-pb-fields {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.maps-pb-fields:disabled {
+    opacity: 0.85;
+}
+
+.maps-pb-side {
+    min-width: 0;
+}
+
+.maps-pb-preview-title {
+    margin: 0 0 8px;
+    font-size: var(--rex-font-size-base, 1rem);
+}
+
+.maps-pb-preview {
+    display: block;
+    border: 1px solid var(--rex-color-border);
+    border-radius: var(--rex-radius);
+}
+
+.maps-pb-side .rex-check {
+    margin-top: 8px;
+}
+
+.maps-pb-checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 4px 16px;
+}
+
+.maps-pb-json {
+    font-family: var(--rex-font-family-monospace, monospace);
+    font-size: var(--rex-font-size-small);
+}
+
+.maps-pb-attrs {
+    margin-top: 8px;
+}
+
+.maps-pb-attrs pre,
+.maps-pb-code pre {
+    max-height: 420px;
+    overflow: auto;
+}
+
+.maps-pb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+}
+
+.maps-pb-inline {
+    display: inline;
+    margin: 0;
+}
+
+.maps-pb-export-form {
+    margin-bottom: var(--rex-gutter);
+}
+
+[aria-invalid="true"].rex-input {
+    border-color: var(--rex-color-danger);
+}

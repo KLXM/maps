@@ -2,6 +2,7 @@
 
 namespace Klxm\Maps;
 
+use Klxm\Maps\Profile\Profiles;
 use Redaxo\Core\Core;
 use Redaxo\Core\Filesystem\Url;
 use Redaxo\Core\Translation\I18n;
@@ -39,6 +40,7 @@ final class Maps
     /**
      * `<vectormap …>` element. Attribute values are escaped; true → bare attribute, false/null → omitted,
      * arrays → JSON (e.g. markers). $inner is HTML (e.g. an info window) and inserted as is.
+     * 'profile' => 'stores' starts from a map profile, the other attributes win.
      *
      * @param array<string, scalar|array<mixed>|null> $attributes
      */
@@ -46,7 +48,7 @@ final class Maps
     {
         self::needAssets();
 
-        return self::element('vectormap', $attributes, $inner);
+        return self::element('vectormap', isset($attributes['profile']) ? Profiles::expand($attributes) : $attributes, $inner);
     }
 
     /** Fluent builder: Maps::map()->center(51.43, 6.77)->zoom(13)->marker(…)->render() */
@@ -138,14 +140,20 @@ final class Maps
      * Data attributes that turn a text input into a picker (button + map dialog, value "lat,lng").
      *
      * Options: style (map style), theme (preselected theme), themes (true = all, false = none, or key → label),
-     * zoom (start zoom without a value), language (map labels), button (false = no button, open via JS API).
+     * zoom (start zoom without a value), language (map labels), button (false = no button, open via JS API),
+     * profile (map profile: its picker defaults fill the options not given).
      *
-     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool} $options
+     * @param array{style?: string, theme?: string, themes?: bool|array<string, string>, zoom?: int|float, language?: string, button?: bool, profile?: string} $options
      * @return array<string, string>
      */
     public static function pickerAttributes(array $options = []): array
     {
         self::needAssets();
+        $profile = isset($options['profile']) && '' !== $options['profile'] ? Profiles::get((string) $options['profile']) : null;
+        unset($options['profile']);
+        if (null !== $profile) {
+            $options += $profile->pickerOptions();
+        }
         $themes = $options['themes'] ?? true;
         if (true === $themes) {
             $themes = self::themes();
@@ -165,6 +173,9 @@ final class Maps
         }
         if (false === ($options['button'] ?? true)) {
             $attributes['data-vector-picker-button'] = '0';
+        }
+        if (null !== $profile) {
+            $attributes['data-vector-picker-profile'] = $profile->name;
         }
 
         return $attributes;
@@ -222,6 +233,8 @@ final class Maps
         $config = [
             'proxy' => self::endpoint('maps_proxy'),
             'theme' => self::endpoint('maps_theme'),
+            // profiles of maps created in the browser (maps in the page HTML are expanded on the server)
+            'profile' => self::endpoint('maps_profile'),
             'bases' => ThemeManager::getBaseStyleMap(),
             'i18n' => self::jsTexts(),
             'style' => (string) $addon->setting('default_style'),
@@ -250,7 +263,7 @@ final class Maps
     public static function loaderAttributes(): array
     {
         $names = ['proxy' => 'data-maps-proxy', 'theme' => 'data-maps-theme', 'geocode' => 'data-maps-geocode', 'bases' => 'data-maps-bases',
-            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v'];
+            'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v', 'profile' => 'data-maps-profile'];
         $attrs = [];
         foreach (self::jsConfig() as $key => $value) {
             if (isset($names[$key])) {
@@ -310,12 +323,19 @@ final class Maps
     }
 
     /**
-     * Output filter of the frontend: stylesheets before </head>, loader before </body> – only on pages with a map
-     * or picker, and only if the setting load_frontend is on or the API was used on this page.
+     * Output filter of the frontend: <vectormap profile="…"> gets the attributes of its profile; stylesheets before
+     * </head>, loader before </body> – only on pages with a map or picker, and only if the setting load_frontend is on
+     * or the API was used on this page.
      */
     public static function filter(string $html): string
     {
-        if (self::$written || !self::containsMap($html) || (!self::$needed && !MapsAddon::instance()->setting('load_frontend'))) {
+        if (!self::containsMap($html)) {
+            return $html;
+        }
+        if (str_contains($html, 'profile')) {
+            $html = Profiles::expandHtml($html);
+        }
+        if (self::$written || (!self::$needed && !MapsAddon::instance()->setting('load_frontend'))) {
             return $html;
         }
         // already included by hand (Maps::assets() in the template)

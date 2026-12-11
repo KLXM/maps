@@ -3,6 +3,8 @@
 namespace Klxm\Maps;
 
 use InvalidArgumentException;
+use Klxm\Maps\Profile\Profile;
+use Klxm\Maps\Profile\Profiles;
 use Stringable;
 
 use function in_array;
@@ -26,6 +28,23 @@ final class MapBuilder implements Stringable
     private array $markers = [];
 
     private string $inner = '';
+
+    private ?Profile $profile = null;
+
+    /** @var array<string, true> attributes switched off explicitly (win over the profile) */
+    private array $cleared = [];
+
+    /**
+     * Start from a map profile (#[AsMapsProfile], backend page "Profile", built-in maps.*): its attributes come
+     * first, every other call of the builder wins – also when called before profile(); a method sets its whole group
+     * (route(), geojson(), mapApps() … drop the profile's values of the arguments left out). Unknown names are ignored.
+     */
+    public function profile(string|Profile $profile): self
+    {
+        $this->profile = $profile instanceof Profile ? $profile : ('' === $profile ? null : Profiles::get($profile));
+
+        return $this;
+    }
 
     public function center(float $lat, float $lng): self
     {
@@ -238,6 +257,11 @@ final class MapBuilder implements Stringable
         if ([] !== $this->markers) {
             $attributes['markers'] = $this->markers;
         }
+        if (null !== $this->profile) {
+            // switched off in the builder (null) removes the attribute of the profile
+            $merged = $this->profile->apply($attributes + array_fill_keys(array_keys($this->cleared), null));
+            $attributes = array_filter($merged, static fn (mixed $v): bool => null !== $v);
+        }
 
         return $attributes;
     }
@@ -256,8 +280,10 @@ final class MapBuilder implements Stringable
     {
         if (null === $value) {
             unset($this->attributes[$name]);
+            $this->cleared[$name] = true;
         } else {
             $this->attributes[$name] = $value;
+            unset($this->cleared[$name]);
         }
 
         return $this;

@@ -32,6 +32,7 @@ const ownJsFiles = [
     'build/theme-editor.js',
     'build/regions-editor.js',
     'build/playground.js',
+    'build/profile-builder.js',
 ];
 
 const ownCssFiles = [
@@ -39,6 +40,7 @@ const ownCssFiles = [
     'build/theme-editor.css',
     'build/regions-editor.css',
     'build/playground.css',
+    'build/profile-builder.css',
 ];
 
 /**

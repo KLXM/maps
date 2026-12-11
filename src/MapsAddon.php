@@ -54,6 +54,7 @@ final class MapsAddon extends Addon
                 'maps/themes' => 'theme-editor',
                 'maps/regions' => 'regions-editor',
                 'maps/demo' => 'playground',
+                'maps/profiles' => 'profile-builder',
                 default => null,
             };
             if (null !== $editor) {
@@ -69,8 +70,12 @@ final class MapsAddon extends Addon
         $main = new MainPage('addons', 'maps', I18n::msg('maps_title'));
         $main->setIcon('rex-icon fa-solid fa-map-location-dot');
         $main->setRequiredPermissions(self::PERM);
-        foreach (['demo' => 'fa-play', 'themes' => 'fa-palette', 'regions' => 'fa-draw-polygon', 'settings' => 'fa-sliders'] as $p => $icon) {
+        foreach (['demo' => 'fa-play', 'themes' => 'fa-palette', 'regions' => 'fa-draw-polygon', 'profiles' => 'fa-layer-group', 'settings' => 'fa-sliders'] as $p => $icon) {
             $page = new Page($p, I18n::msg('maps_page_' . $p))->setIcon('rex-icon fa-solid ' . $icon);
+            if ('profiles' === $p) {
+                // admins only: profiles define what editors can choose (hidden in the navigation for everybody else)
+                $page->setRequiredPermissions('isAdmin');
+            }
             if ('settings' === $p) {
                 $page->setItemAttr('data-align', 'end');
             }
