@@ -7,6 +7,7 @@
     "scripts": {
         "build": "node build.mjs",
         "check": "node build.mjs --check",
+        "test": "node --test test/*.test.mjs",
         "vendor": "node build.mjs --vendor",
         "watch": "node build.mjs --watch"
     },

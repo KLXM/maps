@@ -149,7 +149,7 @@ $examples = [
     'basic' => ['lat' => 51.4326, 'lng' => 6.7656, 'zoom' => 13, 'height' => '360'],
     'markers' => ['lat' => 51.4326, 'lng' => 6.7656, 'zoom' => 13, 'height' => '360', 'markers' => $markers],
     'stacked' => ['lat' => 51.4297, 'lng' => 6.7756, 'zoom' => 17.5, 'height' => '360', 'markers' => $stacked, 'fit-bounds' => 'false', 'marker-list' => true],
-    'route' => ['height' => '450', 'route-panel' => true, 'route-to' => 'Duisburg Hauptbahnhof', 'route-to-locked' => true, 'route-no-steps' => true, 'map-apps' => true],
+    'route' => ['lat' => 51.4297, 'lng' => 6.7762, 'zoom' => 14, 'height' => '450', 'route-panel' => true, 'route-to' => 'Duisburg Hauptbahnhof', 'route-to-locked' => true, 'route-no-steps' => true, 'map-apps' => true],
     'geojson' => ['lat' => 51.4345, 'lng' => 6.7590, 'zoom' => 14, 'height' => '360', 'geojson' => $geojson, 'geojson-color' => '#2b7095', 'geojson-opacity' => 0.35, 'geojson-popup' => 'name'],
     'nearby' => ['lat' => 51.4296, 'lng' => 6.7756, 'zoom' => 14, 'height' => '360', 'nearby' => 'amenity=charging_station', 'nearby-radius' => 1500, 'nearby-label' => 'Ladestation'],
 ];

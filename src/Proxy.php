@@ -4,7 +4,6 @@ namespace Klxm\Maps;
 
 use Redaxo\Core\ExtensionPoint\Extension;
 use Redaxo\Core\ExtensionPoint\ExtensionPoint;
-use Redaxo\Core\Filesystem\File;
 use Redaxo\Core\Filesystem\Path;
 use Redaxo\Core\Http\Response;
 
@@ -27,7 +26,7 @@ final class Proxy
         'webp' => 'image/webp',
     ];
 
-    /** @var array<string,string> MIME-Type → Extension (für Content-Type-Erkennung ohne URL-Extension) */
+    /** @var array<string,string> MIME type → extension (detection for URLs without an extension) */
     private const CT_TO_EXT = [
         'application/vnd.mapbox-vector-tile' => 'pbf',
         'application/x-protobuf'             => 'pbf',
@@ -40,13 +39,13 @@ final class Proxy
         'image/gif'                          => 'gif',
     ];
 
-    /** Upstream gilt nach einem Fehler so lange als gestört (Sekunden) – Anfragen gehen dann nicht mehr hinaus */
+    /** After an upstream failure, no requests go out to that host for this many seconds */
     private const FAIL_PAUSE = 30;
-    /** Höchstgröße einer Antwort (Bytes) – größere Antworten werden abgebrochen */
+    /** Maximum response size (bytes); larger answers are aborted */
     private const MAX_BYTES = 25 * 1024 * 1024;
-    /** Größte JSON-Datei, die als Style geprüft und korrigiert wird */
+    /** Largest JSON document that is checked and fixed as a style */
     private const STYLE_MAX_BYTES = 3 * 1024 * 1024;
-    /** Ausdrücke ohne Zahlenwerte als Argumente (Vergleiche, Bedingungen, Text) */
+    /** Expressions without numeric arguments (comparisons, conditions, text) */
     private const GUARD_SKIP = ['==', '!=', '<', '<=', '>', '>=', '!', 'all', 'any', 'none', 'has', '!has', 'in', '!in',
         'to-boolean', 'to-string', 'typeof', 'geometry-type', 'id', 'properties', 'feature-state', 'zoom', 'literal',
         'within', 'distance', 'is-supported-script', 'collator', 'format', 'image', 'number-format', 'concat',
@@ -54,48 +53,48 @@ final class Proxy
 
     /** Default list of allowed address prefixes */
     public const array DOMAINS = [
-        // OpenFreeMap – Vektorkacheln, Styles, Fonts (Hauptanbieter)
+        // OpenFreeMap: vector tiles, styles, fonts (main provider)
         'https://tiles.openfreemap.org/',
-        // VersaTiles – kostenlose Vektorkarten (OSM, Betrieb in Deutschland)
+        // VersaTiles: free vector maps (OSM, hosted in Germany)
         'https://tiles.versatiles.org/',
-        // basemap.de (BKG) – amtliche Vektorkarte Deutschland
+        // basemap.de (BKG): official German vector map
         'https://sgx.geodatenzentrum.de/gdz_basemapde_vektor/',
         'https://sgx.geodatenzentrum.de/wms_basemapde_schummerung',
-        // OSM Nominatim – Adresssuche im Picker
+        // OSM Nominatim: address search
         'https://nominatim.openstreetmap.org/',
-        // Raw GitHub – statische Länder-Landflächen (GeoJSON)
+        // Raw GitHub: static country outlines (GeoJSON)
         'https://raw.githubusercontent.com/',
-        // GitHub raw-Redirects (u. a. aus geoBoundaries-Metadaten)
+        // GitHub raw redirects (e.g. from geoBoundaries metadata)
         'https://github.com/',
-        // geoBoundaries API – liefert Download-Links für ADM0-Landflächen
+        // geoBoundaries API: download links for ADM0 outlines
         'https://www.geoboundaries.org/',
-        // OSRM – Open Source Routing Machine (driving/walking/cycling)
+        // OSRM: Open Source Routing Machine (driving/walking/cycling)
         'https://router.project-osrm.org/',
-        // OSM-Routing-Server: Fahrrad- und Fußgänger-Profile (via OSRM)
+        // OSM routing servers: bike and foot profiles (OSRM)
         'https://routing.openstreetmap.de/',
-        // Transitous – ÖPNV-Routing (Motis2-API, Europa-weit)
+        // Transitous: public transport routing (MOTIS 2 API, Europe)
         'https://api.transitous.org/',
-        // MapTiler Cloud – Tiles, Styles, Georeferenzierung
+        // MapTiler Cloud: tiles, styles, geocoding
         'https://api.maptiler.com/',
-        // Stadia Maps (ex-Stamen) – Vektor- und Raster-Stile
+        // Stadia Maps (formerly Stamen): vector and raster styles
         'https://tiles.stadiamaps.com/',
-        // Protomaps CDN – Schriftarten (über PMTiles-Setup)
+        // Protomaps CDN: fonts (PMTiles setups)
         'https://cdn.protomaps.com/',
-        // OpenSTreetMap Community-Raster-Tiles
+        // OpenStreetMap community raster tiles
         'https://tile.openstreetmap.org/',
-        // OSM-Tile-Spiegel
+        // OSM tile mirrors
         'https://a.tile.openstreetmap.org/',
         'https://b.tile.openstreetmap.org/',
         'https://c.tile.openstreetmap.org/',
-        // Overpass API – OSM-Datenabfragen (POI, Umgebungssuche)
+        // Overpass API: OSM data queries (POI, nearby search)
         'https://overpass-api.de/',
         'https://lz4.overpass-api.de/',
         'https://z.overpass-api.de/',
-        // Bright Sky – amtliche DWD-Wetterdaten (kostenlos, kein API-Key, Server in Deutschland)
+        // Bright Sky: official DWD weather data (free, no key, hosted in Germany)
         'https://api.brightsky.dev/',
-        // Open-Meteo – weltweite Wettervorhersage (kostenlos, kein API-Key, Open-Source)
+        // Open-Meteo: worldwide forecast (free, no key, open source)
         'https://api.open-meteo.com/',
-        // Esri ArcGIS Online – Satellitenbilder (World Imagery)
+        // Esri ArcGIS Online: satellite imagery (World Imagery)
         'https://server.arcgisonline.com/',
         'https://services.arcgisonline.com/',
         ];
@@ -125,7 +124,7 @@ final class Proxy
                 continue;
             }
             $line = trim($line);
-            if ('' === $line || str_starts_with($line, '#') || 1 !== preg_match('#^https?://[^/\s?#]+(/[^\s?#]*)?$#i', $line)) {
+            if ('' === $line || str_starts_with($line, '#') || 1 !== preg_match('~^https?://[^/\s?#@]+(/[^\s?#]*)?$~i', $line)) {
                 continue;
             }
             if (!str_ends_with($line, '/')) {
@@ -168,11 +167,8 @@ final class Proxy
         $stale = null;
         if (is_array($cached) && [] !== $cached && is_file($cached[0])) {
             $ext = pathinfo($cached[0], PATHINFO_EXTENSION);
-            if ('json' === strtolower($ext)) {
-                self::sanitizeCachedStyleJsonFile($cached[0]);
-            }
             if (time() - (int) @filemtime($cached[0]) < $ttl) {
-                self::serveFile($cached[0], $ext, $ttl);
+                self::serveFile($cached[0], $ext, self::browserCache($targetUrl, $ext, $ttl));
             }
             // expired: fetch again – if that fails, serve the old version
             $stale = $cached[0];
@@ -194,7 +190,7 @@ final class Proxy
         exit;
     }
 
-    /** Darf der Proxy diese Adresse abrufen? Nur https/http-Adressen, die mit einer erlaubten Domain beginnen. */
+    /** May the proxy fetch this URL? Only URLs starting with an allowed prefix, no control characters or backslashes. */
     public static function isAllowed(string $url, array $allowedDomains): bool
     {
         foreach ($allowedDomains as $domain) {
@@ -207,7 +203,7 @@ final class Proxy
     }
 
     /**
-     * Wie lange eine Antwort im Cache gilt (Sekunden): Kacheln, Schriften, Styles lange; Suche, Routen, Wetter kurz.
+     * Server cache lifetime (seconds): tiles and fonts long, styles a day, search, routes and weather short.
      */
     public static function ttlFor(string $url): int
     {
@@ -221,18 +217,29 @@ final class Proxy
             in_array($host, ['raw.githubusercontent.com', 'github.com', 'www.geoboundaries.org'], true) => 7 * 86400,
             in_array($host, ['tiles.openfreemap.org', 'tiles.versatiles.org', 'sgx.geodatenzentrum.de', 'api.maptiler.com', 'tiles.stadiamaps.com', 'cdn.protomaps.com',
                 'server.arcgisonline.com', 'services.arcgisonline.com'], true),
-            str_ends_with($host, 'tile.openstreetmap.org') => self::tileTtl(),
+            str_ends_with($host, 'tile.openstreetmap.org') => self::isTileAsset($url) ? self::tileTtl() : 86400,
             default => 86400,
         };
     }
 
-    /** Lifetime of tiles, fonts and styles: setting cache_ttl (days) */
+    /**
+     * Tiles, glyphs and sprites keep their URL for good; styles and TileJSON (no such extension) change when the
+     * provider publishes a new tile set and must be refreshed daily.
+     */
+    public static function isTileAsset(string $url): bool
+    {
+        $path = strtolower((string) parse_url($url, PHP_URL_PATH));
+
+        return 1 === preg_match('#\.(pbf|mvt|png|jpe?g|webp|gif)$#', $path) || str_contains($path, '/fonts/') || str_contains($path, '/sprites/') || str_contains($path, '/tile/');
+    }
+
+    /** Lifetime of tiles, fonts and sprites: setting cache_ttl (days) */
     private static function tileTtl(): int
     {
         return max(1, min(365, (int) MapsAddon::instance()->setting('cache_ttl'))) * 86400;
     }
 
-    /** Einen zufälligen Cache-Unterordner aufräumen: Dateien älter als 60 Tage, liegengebliebene Temp-Dateien */
+    /** Clean one random cache subfolder: files older than 60 days and stale temp files */
     private static function cleanupRandomDir(): void
     {
         $dir = Path::addonCache('maps', 'proxy/' . bin2hex(random_bytes(1)) . '/' . bin2hex(random_bytes(1)));
@@ -254,23 +261,18 @@ final class Proxy
 
     private static function fetchAndCache(string $url, string $cacheBase, array $allowedDomains, int $ttl, ?string $stale): never
     {
-        // PHP dekodiert GET-Parameter automatisch – Leerzeichen und Sonderzeichen
-        // müssen vor dem cURL-Aufruf re-enkodiert werden, sonst lehnt der Server ab.
-        // Robuster Ansatz: Leerzeichen mit preg_replace_callback gezielt enkodieren,
-        // ohne andere bereits korrekt enkodierte Sequenzen zu doppelt-enkodieren.
-        // OFM nutzt Komma als Fontstack-Trennzeichen: /fonts/Font A,Font B/0-255.pbf
-        // Komma ist gültiges Sub-Delimiter (RFC 3986) und darf im Pfad bleiben.
+        // PHP decodes GET parameters: re-encode spaces and unsafe characters before cURL, without double-encoding
+        // existing %XX sequences. Commas stay (OFM font stacks: /fonts/Font A,Font B/0-255.pbf; RFC 3986 sub-delim).
         $safeUrl = preg_replace_callback(
-            '/ /',  // nur echte Leerzeichen (kommen durch PHP-Decodierung von %20)
+            '/ /',  // only real spaces (from PHP decoding %20)
             static fn () => '%20',
             $url
         );
-        // Zusätzlich den Pfad-Teil mit parse_url normalisieren, falls vorhanden
+        // normalise the path as well
         $parts = parse_url($safeUrl);
         if (is_array($parts) && isset($parts['path'])) {
             $encodedPath = implode('/', array_map(static function (string $s): string {
-                // Nur noch verbliebene Nicht-ASCII und unsafe Zeichen enkodieren.
-                // %XX bereits kodierte Sequenzen bleiben unberührt (rawurlencode würde sie doppelt kodieren).
+                // encode remaining non-ASCII and unsafe characters only; %XX sequences stay untouched
                 return preg_replace_callback('/[^A-Za-z0-9\-._~!$&\'()*+,;=:@%]/', static fn ($m) => rawurlencode($m[0]), $s) ?? $s;
             }, explode('/', $parts['path'])));
             $safeUrl = ($parts['scheme'] ?? 'https') . '://' . ($parts['host'] ?? '')
@@ -295,10 +297,10 @@ final class Proxy
             }
         }
 
-        // Upstream gerade gestört: sofort antworten statt einen PHP-Prozess bis zum Timeout zu belegen
+        // upstream currently failing: answer at once instead of blocking a PHP process until the timeout
         if (self::upstreamPaused($host)) {
             if (null !== $stale) {
-                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 300);
+                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
             }
             self::fail(Response::HTTP_SERVICE_UNAVAILABLE, 'Proxy upstream temporarily unavailable.', ['Retry-After' => (string) self::FAIL_PAUSE]);
         }
@@ -324,12 +326,11 @@ final class Proxy
             curl_setopt($ch, CURLOPT_HTTPHEADER, $commonHeaders);
         }
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        // Weiterleitungen selbst verfolgen: jedes Ziel muss wieder auf der Positivliste stehen (kein Umweg auf fremde Hosts)
+        // follow redirects manually: every target must be allowed again (no detour to foreign hosts)
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-        // CURLOPT_ENCODING = '' lässt cURL gzip/brotli automatisch dekomprimieren
-        // ohne das schickt CloudFlare komprimierte Daten, MapLibre kann sie nicht parsen
+        // let cURL decode gzip/brotli; the cache stores plain content
         curl_setopt($ch, CURLOPT_ENCODING, '');
-        // Kurze Zeitlimits: ein langsamer Upstream darf keine PHP-Prozesse blockieren (Overpass rechnet länger)
+        // short timeouts: a slow upstream must not block PHP processes (Overpass needs longer)
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
         curl_setopt($ch, CURLOPT_TIMEOUT, $isOverpassInterpreter ? 25 : 10);
         curl_setopt($ch, CURLOPT_NOPROGRESS, false);
@@ -349,30 +350,30 @@ final class Proxy
             $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         }
         $rawContentType = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-        // curl_close() hat seit PHP 8.0 keine Wirkung und ist ab PHP 8.5 deprecated – Handle wird automatisch freigegeben
+        // curl_close() is deprecated in PHP 8.5; the handle is freed automatically
         unset($ch);
 
         if ($httpCode !== 200 || false === $content) {
-            // Zeitüberschreitung, Verbindungsfehler oder Serverfehler: Upstream kurz pausieren
-            // (Overpass nicht: dort heißt ein Timeout meist nur „zu große Abfrage“)
+            // timeout, connection or server error: pause the upstream briefly
+            // (not Overpass: a timeout there usually means "query too large")
             if (!$isOverpassInterpreter && (0 === $httpCode || 429 === $httpCode || $httpCode >= 500)) {
                 self::pauseUpstream($host);
             }
-            // abgelaufene Fassung ist besser als ein Fehler
+            // an expired copy is better than an error
             if (null !== $stale) {
-                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 300);
+                self::serveFile($stale, pathinfo($stale, PATHINFO_EXTENSION), 'public, max-age=300');
             }
             $status = ($httpCode >= 400 && $httpCode <= 599) ? $httpCode : 502;
             self::fail($status . ' Proxy upstream failed', "Proxy upstream failed (HTTP $httpCode).");
         }
 
-        // Content-Type ohne Charset etc. extrahieren
+        // content type without charset
         $contentType = strtolower(trim((string) strtok($rawContentType, ';')));
 
-        // Extension aus Content-Type ableiten
+        // extension from the content type
         $ext = self::CT_TO_EXT[$contentType] ?? '';
 
-        // Fallback: Extension aus URL-Pfad
+        // fallback: extension from the URL path
         if ('' === $ext) {
             $urlExt = strtolower(pathinfo(parse_url($url, PHP_URL_PATH) ?? '', PATHINFO_EXTENSION));
             if ('' !== $urlExt && isset(self::MIME_MAP[$urlExt])) {
@@ -380,46 +381,160 @@ final class Proxy
             }
         }
 
-        // Letzter Fallback
+        // last resort
         if ('' === $ext) {
             $ext = 'bin';
         }
 
         if ('json' === $ext) {
             $content = self::sanitizeStyleJsonString((string) $content);
+            // one round trip less for every map: TileJSON of the style's sources is put into the style
+            $content = self::inlineTileJson($content, static fn (string $tileJsonUrl): ?array => self::isAllowed($tileJsonUrl, $allowedDomains)
+                ? Http::getJson($tileJsonUrl, 5, 86400)
+                : null);
         }
 
-        // andere Endung als die abgelaufene Fassung: alte Datei entfernen
+        // different extension than the expired copy: remove the old file
         if (null !== $stale && $stale !== $cacheBase . '.' . $ext) {
             @unlink($stale);
         }
         $cacheFile = $cacheBase . '.' . $ext;
         self::writeAtomic($cacheFile, (string) $content);
 
-        self::serveFile($cacheFile, $ext, $ttl);
+        self::serveFile($cacheFile, $ext, self::browserCache($url, $ext, $ttl));
     }
 
-    private static function serveFile(string $filePath, string $ext, int $maxAge = 604800): never
+    /** File extensions of tiles, glyphs and images: URLs are stable, content never changes within the cache time */
+    private const TILE_EXT = ['pbf', 'mvt', 'png', 'jpg', 'jpeg', 'webp', 'gif'];
+    /** Extensions worth compressing for the browser (images are compressed already) */
+    private const GZIP_EXT = ['pbf', 'mvt', 'json'];
+
+    /**
+     * Cache-Control for the browser. Tiles, glyphs and images are immutable for the server cache time (max. 30 days),
+     * so the browser never revalidates them. Styles and other JSON get at most one day and revalidate via ETag
+     * (a style or TileJSON points to versioned tile sets, which must not be cached longer than upstream keeps them).
+     */
+    public static function browserCache(string $url, string $ext, int $ttl): string
     {
+        $ext = strtolower($ext);
+        if (in_array($ext, self::TILE_EXT, true) && $ttl >= 86400) {
+            return 'public, max-age=' . min($ttl, 30 * 86400) . ', immutable';
+        }
+
+        return 'public, max-age=' . min($ttl, 86400) . ', stale-while-revalidate=86400';
+    }
+
+    /** Does an If-None-Match header match this ETag? Handles lists, weak validators and "*". */
+    public static function etagMatches(string $ifNoneMatch, string $etag): bool
+    {
+        $ifNoneMatch = trim($ifNoneMatch);
+        if ('' === $ifNoneMatch) {
+            return false;
+        }
+        if ('*' === $ifNoneMatch) {
+            return true;
+        }
+        $bare = static fn (string $tag): string => trim(preg_replace('#^W/#', '', trim($tag)) ?? '', '"');
+        foreach (explode(',', $ifNoneMatch) as $candidate) {
+            if ($bare($candidate) === $bare($etag)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Does the client accept gzip? */
+    public static function acceptsGzip(string $acceptEncoding): bool
+    {
+        return 1 === preg_match('/(^|,)\s*gzip\s*(;\s*q=(?!0(\.0*)?\s*(,|$))[\d.]+)?\s*(,|$)/i', $acceptEncoding);
+    }
+
+    /**
+     * Send a cached file: ETag/304 without reading the file, gzip copy for compressible types, ranges (PMTiles) via
+     * the core. No session, no output buffering, nothing else is loaded.
+     */
+    private static function serveFile(string $filePath, string $ext, string $cacheControl): never
+    {
+        $ext = strtolower($ext);
         $contentType = self::MIME_MAP[$ext] ?? 'application/octet-stream';
+        $size = (int) @filesize($filePath);
+        $mtime = (int) @filemtime($filePath);
+        $etag = '"' . dechex($mtime) . '-' . dechex($size) . '"';
+        $gzip = in_array($ext, self::GZIP_EXT, true);
 
         Response::cleanOutputBuffers();
-        // browser cache like the server cache (at most 7 days): search, routes and weather stay current
-        Response::sendCacheControl('public, max-age=' . min($maxAge, 604800));
-        Response::setHeader('Access-Control-Allow-Origin', '*');
-        Response::setHeader('X-Content-Type-Options', 'nosniff');
+        header('Cache-Control: ' . $cacheControl);
+        header('ETag: ' . $etag);
+        header('Access-Control-Allow-Origin: *');
+        header('X-Content-Type-Options: nosniff');
+        if ($gzip) {
+            header('Vary: Accept-Encoding');
+        }
+
+        if (self::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
+            http_response_code(304);
+            exit;
+        }
+
+        $range = (string) ($_SERVER['HTTP_RANGE'] ?? '');
+        if ($gzip && '' === $range && $size > 512 && self::acceptsGzip((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''))) {
+            $gzFile = self::gzipCopy($filePath, $mtime);
+            if (null !== $gzFile) {
+                header('Content-Type: ' . $contentType);
+                header('Content-Encoding: gzip');
+                header('Content-Length: ' . (int) filesize($gzFile));
+                header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+                // the web server must not compress again
+                if (function_exists('apache_setenv')) {
+                    @apache_setenv('no-gzip', '1');
+                }
+                @ini_set('zlib.output_compression', '0');
+                readfile($gzFile);
+                exit;
+            }
+        }
+
+        // ranges, images and clients without gzip: core file sender (Range support for PMTiles)
+        Response::sendCacheControl($cacheControl);
         Response::sendFile($filePath, $contentType);
         exit;
     }
 
-    /** Datei atomar schreiben (temporär + umbenennen) – parallele Leser bekommen nie eine halbe Datei */
+    /** Gzip copy next to the cached file (created once, renewed with the file); null if it does not pay off */
+    private static function gzipCopy(string $filePath, int $mtime): ?string
+    {
+        $dir = dirname($filePath);
+        // leading dot: never matched by the cache lookup (hash.*)
+        $gzFile = $dir . '/.' . basename($filePath) . '.gz';
+        if (is_file($gzFile) && (int) @filemtime($gzFile) >= $mtime) {
+            return $gzFile;
+        }
+        $raw = @file_get_contents($filePath);
+        if (!is_string($raw)) {
+            return null;
+        }
+        // upstream tiles are sometimes stored gzipped already: never compress twice
+        if (str_starts_with($raw, "\x1f\x8b")) {
+            return null;
+        }
+        $packed = gzencode($raw, 6);
+        if (!is_string($packed) || strlen($packed) >= strlen($raw)) {
+            return null;
+        }
+        self::writeAtomic($gzFile, $packed);
+
+        return is_file($gzFile) ? $gzFile : null;
+    }
+
+    /** Write atomically (temp file + rename): parallel readers never see half a file */
     private static function writeAtomic(string $file, string $content): void
     {
         $dir = dirname($file);
         if (!is_dir($dir)) {
             @mkdir($dir, 0777, true);
         }
-        // Punkt vorn: passt nicht auf das Suchmuster des Caches (hash.*)
+        // leading dot: does not match the cache lookup pattern (hash.*)
         $tmp = $dir . '/.' . basename($file) . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (false === @file_put_contents($tmp, $content) || !@rename($tmp, $file)) {
             @unlink($tmp);
@@ -443,31 +558,9 @@ final class Proxy
         self::writeAtomic(self::pauseFile($host), (string) time());
     }
 
-    private static function sanitizeCachedStyleJsonFile(string $filePath): void
-    {
-        // Nur kleine Dateien prüfen (Styles sind ein paar hundert KB, GeoJSON kann groß sein)
-        if ((int) @filesize($filePath) > self::STYLE_MAX_BYTES) {
-            return;
-        }
-        $raw = File::get($filePath);
-        // Reparatur nur nötig, wenn die Datei noch mehrfach eingewickelte Ausdrücke enthält (ältere Fassungen)
-        if (!is_string($raw) || !str_contains($raw, '["coalesce",["coalesce"')) {
-            return;
-        }
-        if (!is_string($raw) || '' === $raw) {
-            return;
-        }
-
-        // Korrektur ist idempotent: alte, mehrfach eingewickelte Einträge werden einmal repariert, danach bleibt die Datei
-        $sanitized = self::sanitizeStyleJsonString($raw);
-        if ($sanitized !== $raw) {
-            self::writeAtomic($filePath, $sanitized);
-        }
-    }
-
     public static function sanitizeStyleJsonString(string $raw): string
     {
-        // Nur echte Style-Dokumente: klein genug und mit layers/sources – große GeoJSON-Antworten gar nicht dekodieren
+        // only real style documents: small enough and with layers/sources; large GeoJSON is never decoded
         if (strlen($raw) > self::STYLE_MAX_BYTES || !str_contains($raw, '"layers"') || !str_contains($raw, '"sources"')) {
             return $raw;
         }
@@ -476,7 +569,7 @@ final class Proxy
             return $raw;
         }
 
-        // Nur echte Style-Dokumente anpassen (nicht Geocoder-/Routing-JSON etc.).
+        // only style documents (not geocoder or routing JSON)
         if (!isset($data['version'], $data['layers'], $data['sources']) || !is_array($data['layers'])) {
             return $raw;
         }
@@ -515,18 +608,63 @@ final class Proxy
         return is_string($encoded) ? $encoded : $raw;
     }
 
+    /**
+     * Replace `"url": "https://…/tilejson"` of vector and raster sources with the TileJSON fields (tiles, zoom range,
+     * bounds, attribution), so MapLibre requests tiles directly after the style instead of fetching the TileJSON
+     * first. Sources whose TileJSON cannot be fetched stay untouched.
+     *
+     * @param callable(string):?array $fetch
+     */
+    public static function inlineTileJson(string $raw, callable $fetch): string
+    {
+        if (strlen($raw) > self::STYLE_MAX_BYTES || !str_contains($raw, '"sources"') || !str_contains($raw, '"url"')) {
+            return $raw;
+        }
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !isset($data['version'], $data['layers'], $data['sources']) || !is_array($data['sources'])) {
+            return $raw;
+        }
+        $changed = false;
+        foreach ($data['sources'] as $id => $source) {
+            if (!is_array($source) || !in_array($source['type'] ?? '', ['vector', 'raster', 'raster-dem'], true)
+                || !is_string($source['url'] ?? null) || isset($source['tiles'])
+                || 1 !== preg_match('#^https://#i', $source['url'])) {
+                continue;
+            }
+            $tileJson = $fetch($source['url']);
+            if (!is_array($tileJson) || !isset($tileJson['tiles']) || !is_array($tileJson['tiles']) || [] === $tileJson['tiles']
+                || [] !== array_filter($tileJson['tiles'], static fn (mixed $t): bool => !is_string($t) || 1 !== preg_match('#^https://#i', $t))) {
+                continue;
+            }
+            unset($source['url']);
+            $source['tiles'] = array_values($tileJson['tiles']);
+            foreach (['minzoom', 'maxzoom', 'bounds', 'scheme', 'attribution', 'tileSize', 'encoding'] as $key) {
+                if (!isset($source[$key]) && isset($tileJson[$key]) && (is_scalar($tileJson[$key]) || is_array($tileJson[$key]))) {
+                    $source[$key] = $tileJson[$key];
+                }
+            }
+            $data['sources'][$id] = $source;
+            $changed = true;
+        }
+        if (!$changed) {
+            return $raw;
+        }
+        $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+
+        return is_string($encoded) ? $encoded : $raw;
+    }
+
     private static function isLikelyNumericStyleProperty(string $prop): bool
     {
         return (bool) preg_match('/(width|radius|opacity|size|height|base|blur|offset|padding|gap|spacing|max-width|line-height|letter-spacing|rotate)$/i', $prop);
     }
 
     /**
-     * Rekursiv: null → 0 und ['get', …] → ['coalesce', ['get', …], 0] für numerische Style-Expressions.
+     * Recursive: null → 0 and ['get', …] → ['coalesce', ['get', …], 0] for numeric style expressions.
      *
-     * Idempotent (wie vmGuardGets() in vectormaps.js): Ein get direkt in einem coalesce ist schon abgesichert und
-     * bleibt; verschachtelte coalesce werden eingeebnet, ein früher angehängter Fallback 0 mitten in der Kette
-     * entfällt, Argumente hinter dem ersten festen Wert ebenso. Mehrfacher Aufruf ändert nichts mehr, und früher
-     * mehrfach eingewickelte Styles im Cache werden wieder gerade.
+     * Idempotent (like vmGuardGets() in the JS component): a get directly inside a coalesce is already guarded;
+     * nested coalesce expressions are flattened, a fallback 0 in the middle of the chain is dropped, and so are
+     * arguments after the first constant value. Calling it again changes nothing.
      */
     public static function sanitizeNumericStyleExpression(mixed $value): mixed
     {
@@ -536,7 +674,7 @@ final class Proxy
         if (!is_array($value)) {
             return $value;
         }
-        // Objekte (z. B. alte Stops-Funktionen) und Listen ohne Operator: nur die Werte bearbeiten
+        // objects (e.g. legacy stops functions) and lists without an operator: only process the values
         if (!array_is_list($value) || [] === $value || !is_string($value[0])) {
             return array_map(self::sanitizeNumericStyleExpression(...), $value);
         }
@@ -544,11 +682,11 @@ final class Proxy
         if ('get' === $op) {
             return ['coalesce', $value, 0];
         }
-        // Vergleiche, Bedingungen, Text: keine Zahlenwerte – nichts absichern
+        // comparisons, conditions, text: no numeric values, nothing to guard
         if (in_array($op, self::GUARD_SKIP, true)) {
             return $value;
         }
-        // nur Ausgabewerte absichern – Eingaben, Bedingungen und Stufen bleiben (wie vmGuardGets() in vectormaps.js)
+        // guard output values only; inputs, conditions and stops stay (like vmGuardGets())
         $last = count($value) - 1;
         $isOutput = match ($op) {
             'match' => static fn (int $i): bool => $i >= 3 && (1 === $i % 2 || $i === $last),
@@ -582,7 +720,7 @@ final class Proxy
                 $args[] = $done;
             }
         }
-        // hinter dem ersten festen Wert wird nichts mehr ausgewertet
+        // nothing after the first constant value is evaluated
         foreach ($args as $i => $arg) {
             if (!is_array($arg)) {
                 $args = array_slice($args, 0, $i + 1);

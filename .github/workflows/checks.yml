@@ -1,0 +1,50 @@
+# Quick checks without REDAXO on every push and pull request.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: PHP lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: phpunit:13
+      - name: Lint
+        run: find src pages tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Unit tests (lang keys, proxy, builder, geo, settings, profiles, themes)
+        run: phpunit -c phpunit.dist.xml
+
+  assets:
+    name: Assets and JS tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: build/package-lock.json
+      - run: npm ci
+      - name: Minified files and vendored MapLibre are up to date
+        run: node build.mjs --check
+      - name: VERSION.txt matches build/package.json
+        run: |
+          for pkg in maplibre-gl pmtiles; do
+            want="$pkg $(node -p "require('./node_modules/$pkg/package.json').version")"
+            grep -qxF "$want" ../assets/maplibre/VERSION.txt || { echo "VERSION.txt does not list: $want"; exit 1; }
+          done
+      - name: JS unit tests
+        run: node --test test/*.test.mjs
