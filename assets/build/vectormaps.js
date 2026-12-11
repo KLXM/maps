@@ -15,6 +15,7 @@
  *   data-maps-i18n       JSON: texts of the picker
  *   data-maps-lang       language of map labels and picker (de, en …)
  *   data-maps-style      default map style of the site, data-maps-theme-default its default theme
+ *   data-maps-pmtiles    endpoint serving the local PMTiles archives, data-maps-pmtiles-v JSON: archive → version
  * Relative paths are resolved against the page address, so the site may live in a subfolder.
  *
  * Ready as soon as window.VectorMaps.ready is fulfilled or the event "vectormaps:ready" was dispatched.
@@ -51,13 +52,16 @@
     // REDAXO backend: configuration as JS property of the core (rex.maps)
     if (window.rex && window.rex.maps && typeof window.rex.maps === 'object') {
         Object.keys(window.rex.maps).forEach(function (k) { if (!(k in config)) config[k] = window.rex.maps[k]; });
-        ['proxy', 'theme', 'geocode', 'profile'].forEach(function (k) { if (config[k]) config[k] = abs(config[k]); });
+        ['proxy', 'theme', 'geocode', 'profile', 'pmtiles'].forEach(function (k) { if (config[k]) config[k] = abs(config[k]); });
     }
     var d = script.dataset;
     if (d.mapsProxy) config.proxy = abs(d.mapsProxy);
     if (d.mapsTheme) config.theme = abs(d.mapsTheme);
     if (d.mapsGeocode) config.geocode = abs(d.mapsGeocode);
     if (d.mapsProfile) config.profile = abs(d.mapsProfile);
+    if (d.mapsPmtiles) config.pmtiles = abs(d.mapsPmtiles);
+    var pmtilesV = parseJson(d.mapsPmtilesV);
+    if (pmtilesV) config.pmtiles_v = Object.assign({}, config.pmtiles_v || {}, pmtilesV);
     if (d.mapsLang) config.lang = d.mapsLang;
     if (d.mapsStyle) config.style = d.mapsStyle;
     if (d.mapsThemeDefault) config.theme_default = d.mapsThemeDefault;

@@ -183,7 +183,7 @@ final class ProfileForm
                     break;
                 case 'style':
                 case 'theme':
-                    if (1 !== preg_match('/^[a-z0-9_-]{1,60}$/', $raw)) {
+                    if (1 !== preg_match('style' === $field[1] ? '/^([a-z0-9_-]{1,60}|local:[a-z0-9_-]{1,60}(:[a-z]{1,12})?)$/' : '/^[a-z0-9_-]{1,60}$/', $raw)) {
                         $errors[] = $name;
                         break;
                     }

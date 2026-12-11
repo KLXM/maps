@@ -50,7 +50,7 @@ final class HttpSource implements Source
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => $this->timeout,
-            CURLOPT_USERAGENT => Http::userAgent(),
+            CURLOPT_USERAGENT => self::userAgent(),
             CURLOPT_HTTPHEADER => ['Range: bytes=' . $offset . '-' . ($offset + $length - 1), 'Accept-Encoding: identity'],
             CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$headers): int {
                 $parts = explode(':', $line, 2);
@@ -91,6 +91,16 @@ final class HttpSource implements Source
         }
 
         return $body;
+    }
+
+    private static function userAgent(): string
+    {
+        try {
+            return Http::userAgent();
+        } catch (\Throwable) {
+            // outside a REDAXO request (tests, scripts)
+            return 'REDAXO-Maps/1.0';
+        }
     }
 
     #[Override]

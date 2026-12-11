@@ -424,6 +424,8 @@ function vmDarkThemeColors(light) {
 
 /** Dark counterpart of a map style, or the style itself when there is none */
 function vmDarkStyleFor(style) {
+    const local = vmParseLocalStyle(style);
+    if (local) return local.flavor === 'black' || local.flavor === 'dark' ? style : 'local:' + local.archive + ':dark';
     const map = {
         liberty: 'dark',
         bright: 'dark',
@@ -432,6 +434,62 @@ function vmDarkStyleFor(style) {
         'versatiles-gray': 'versatiles-gray-dark',
     };
     return map[style] || style;
+}
+
+/** Flavours of the Protomaps basemap (local maps) */
+const VM_LOCAL_FLAVORS = ['light', 'dark', 'white', 'grayscale', 'black'];
+
+/**
+ * Local map style → {archive, flavor} or null. "local:<name>[:<flavor>]" = archive of the addon (data folder),
+ * "local:/media/x.pmtiles[:<flavor>]" = same-origin path of a PMTiles file (served by the web server directly).
+ */
+function vmParseLocalStyle(style) {
+    const m = /^local:([a-z0-9][a-z0-9_-]{0,59}|\/[^\s:?#]*\.pmtiles)(?::([a-z]+))?$/.exec(String(style || ''));
+    if (!m) return null;
+    const flavor = VM_LOCAL_FLAVORS.includes(m[2]) ? m[2] : 'light';
+    return { archive: m[1], flavor };
+}
+
+/** Flavour keys of the Protomaps basemap per theme colour (vmProtomapsFlavor) */
+const VM_PROTOMAPS_THEME_KEYS = {
+    land: ['background', 'earth'],
+    water: ['water'],
+    green: ['park_a', 'park_b', 'wood_a', 'wood_b', 'scrub_a', 'scrub_b', 'landcover.forest', 'landcover.scrub', 'landcover.grassland'],
+    farmland: ['landcover.farmland'],
+    building: ['buildings'],
+    road_major: ['highway', 'major', 'bridges_highway', 'bridges_major', 'tunnel_highway', 'tunnel_major'],
+    road_minor: ['minor_a', 'minor_b', 'minor_service', 'other', 'link', 'bridges_minor', 'bridges_link', 'bridges_other',
+        'tunnel_minor', 'tunnel_link', 'tunnel_other', 'pedestrian', 'runway', 'aerodrome'],
+    road_casing: ['minor_service_casing', 'minor_casing', 'link_casing', 'major_casing_late', 'highway_casing_late',
+        'major_casing_early', 'highway_casing_early', 'bridges_other_casing', 'bridges_minor_casing', 'bridges_link_casing',
+        'bridges_major_casing', 'bridges_highway_casing', 'tunnel_other_casing', 'tunnel_minor_casing', 'tunnel_link_casing',
+        'tunnel_major_casing', 'tunnel_highway_casing'],
+    rail: ['railway'],
+    boundary: ['boundaries'],
+    label: ['city_label', 'subplace_label', 'state_label', 'country_label', 'address_label', 'ocean_label'],
+    label_halo: ['city_label_halo', 'subplace_label_halo', 'state_label_halo', 'address_label_halo', 'roads_label_minor_halo',
+        'roads_label_major_halo'],
+    road_label: ['roads_label_minor', 'roads_label_major'],
+};
+
+/** Protomaps flavour with the colours of a theme (keys of VM_THEME_COLOR_KEYS); missing colours keep the base */
+function vmProtomapsFlavor(base, colors) {
+    const flavor = Object.assign({}, base || {});
+    if (flavor.landcover) flavor.landcover = Object.assign({}, flavor.landcover);
+    if (!colors) return flavor;
+    Object.entries(VM_PROTOMAPS_THEME_KEYS).forEach(([key, targets]) => {
+        const value = colors[key];
+        if (typeof value !== 'string' || value === '') return;
+        if (key === 'road_casing' && colors.customize_outlines === false) return;
+        targets.forEach((t) => {
+            if (t.startsWith('landcover.')) {
+                if (flavor.landcover) flavor.landcover[t.slice(10)] = value;
+            } else {
+                flavor[t] = value;
+            }
+        });
+    });
+    return flavor;
 }
 
 /** Dark counterpart of a built-in theme (all built-in light themes → dark) */
@@ -1107,7 +1165,9 @@ class VectorMapPicker {
         vmWatchScheme();
         this.dialog.showModal();
         const promise = new Promise((resolve) => { this.resolve = resolve; });
-        requestAnimationFrame(() => this.initPickerMap(input));
+        // local maps need protomaps.js before the style can be built
+        const ready = vmParseLocalStyle(this.currentPickerStyle) ? vmLoadProtomaps().catch((err) => console.error('[maps]', err)) : Promise.resolve();
+        ready.then(() => requestAnimationFrame(() => { if (this.currentInput === input) this.initPickerMap(input); }));
         return promise;
     }
 
@@ -1143,12 +1203,17 @@ class VectorMapPicker {
 
     /** Change the style of the picker map – only when it changes; then set language and theme again */
     setPickerStyle(styleName) {
+        if (!vmProtomaps && vmParseLocalStyle(styleName)) {
+            vmLoadProtomaps().then(() => this.setPickerStyle(styleName), (err) => console.error('[maps]', err));
+            return;
+        }
         if (this._pickerStyleName === styleName) {
             this.applyCurrentPickerTheme();
             return;
         }
         this._pickerStyleName = styleName;
-        this.map.setStyle(vmProxyStyleUrl(styleName));
+        vmNoteLocalStyle(this.map, styleName, this.pickerLang());
+        this.map.setStyle(vmProxyStyleUrl(styleName, this.pickerLang()));
         this.map.once('idle', () => {
             if (styleName !== 'satellite') vmSetLanguage(this.map, this.pickerLang());
             this.applyCurrentPickerTheme();
@@ -1247,7 +1312,7 @@ class VectorMapPicker {
             this._pickerStyleName = this.currentPickerStyle || 'liberty';
             this.map = new maplibregl.Map({
                 container: this.dialog.querySelector('.vm-picker-map'),
-                style: vmProxyStyleUrl(this._pickerStyleName),
+                style: vmProxyStyleUrl(this._pickerStyleName, this.pickerLang()),
                 validateStyle: false,
                 center: [start.lng, start.lat],
                 zoom,
@@ -1261,6 +1326,7 @@ class VectorMapPicker {
                     'Marker.Title': vmT('marker'),
                 },
             });
+            vmNoteLocalStyle(this.map, this._pickerStyleName, this.pickerLang());
             this.map.on('style.load', () => vmFixStyleFilters(this.map));
             vmIgnoreMissingImages(this.map);
             this.map.addControl(new maplibregl.NavigationControl());
@@ -1413,7 +1479,10 @@ function vmOpenPicker(input, options = {}) {
      zoom="6" pitch="0" bearing="0" min-zoom max-zoom
      map-style="liberty"        liberty|bright|positron|fiord|dark (OpenFreeMap), versatiles-colorful|-gray|
                                 -colorful-dark|-gray-dark (VersaTiles), basemap-de|-gray|-relief (BKG, Germany only),
-                                satellite, a theme name or a full style URL
+                                satellite, a theme name or a full style URL;
+                                local:<archive>[:light|dark|white|grayscale|black] = local map (PMTiles archive of the
+                                addon, served same-origin by maps_pmtiles, Protomaps basemap style; the dark mode
+                                switches to :dark), local:/media/x.pmtiles[:flavor] = PMTiles file of the own host
      theme="name"               built-in or custom theme
      theme-colors / theme-colors-dark / dark-mode   see the API block at the top
      height="400"               px or any CSS length ("60vh")
@@ -1622,13 +1691,14 @@ function vmThemeBaseStyleMap() {
  * @returns {string}
  */
 function vmResolveBaseStyle(name) {
-    if (VM_THEME_BASES.includes(name)) return name;
+    if (VM_THEME_BASES.includes(name) || vmParseLocalStyle(name)) return name;
     const known = vmThemeBaseStyleMap()[name];
     return VM_THEME_BASES.includes(known) ? known : 'liberty';
 }
 
-function vmProxyStyleUrl(nameOrUrl) {
+function vmProxyStyleUrl(nameOrUrl, lang = null) {
     if (nameOrUrl === 'satellite') return VM_SATELLITE_STYLE;
+    if (vmParseLocalStyle(nameOrUrl)) return vmLocalStyle(nameOrUrl, lang || vmLang());
     if (nameOrUrl.startsWith('http')) return vmProxyUrl(nameOrUrl);
     if (VM_EXTRA_STYLES[nameOrUrl]) return vmProxyUrl(VM_EXTRA_STYLES[nameOrUrl]);
     // Bekannte OFM-Styles direkt weiterleiten
@@ -1641,10 +1711,124 @@ function vmProxyStyleUrl(nameOrUrl) {
     return vmProxyUrl('https://tiles.openfreemap.org/styles/' + base);
 }
 
+/* ---------- Local maps: PMTiles archives on the own server, Protomaps basemap style ----------------------------------
+ * map-style="local:<archive>[:<flavor>]": the archive comes from the endpoint maps_pmtiles (range requests, same
+ * origin), a path "local:/media/x.pmtiles" from the web server directly (same origin only). The style is built in the
+ * browser with the Protomaps basemap layers (assets/maplibre/protomaps.js, loaded on demand); sprites and the glyph
+ * ranges for Latin, Greek and Cyrillic are assets of the addon, other glyph ranges come through the proxy.
+ */
+
+/** Base URL of the Protomaps assets (sprites, glyphs) */
+const VM_PROTOMAPS_ASSETS = new URL('../protomaps/', import.meta.url).href;
+/** Bundled glyphs (build.mjs: BASEMAPS_GLYPH_RANGES) */
+const VM_LOCAL_FONTS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
+const VM_LOCAL_GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
+const VM_LOCAL_SOURCE = 'protomaps';
+
+/** The module protomaps.js ({Protocol, layers, namedFlavor}) once loaded and the pmtiles:// protocol registered */
+let vmProtomaps = null;
+let vmProtomapsLoading = null;
+
+function vmLoadProtomaps() {
+    if (vmProtomaps) return Promise.resolve(vmProtomaps);
+    if (!vmProtomapsLoading) {
+        const url = new URL('../maplibre/protomaps.js', import.meta.url);
+        url.search = new URL(import.meta.url).search;
+        vmProtomapsLoading = import(url.href).then((mod) => {
+            const protocol = new mod.Protocol({ metadata: true });
+            maplibregl.addProtocol('pmtiles', protocol.tile);
+            vmProtomaps = mod;
+            return mod;
+        });
+    }
+    return vmProtomapsLoading;
+}
+
+/** Does this element (or the site default) use a local map? */
+function vmUsesLocalStyle(el) {
+    return !!vmParseLocalStyle(el.getAttribute('map-style') || vmConfig().style || '');
+}
+
+/** Address of a local archive: endpoint with name and version, or a same-origin path; '' when not allowed */
+function vmLocalArchiveUrl(archive) {
+    if (archive.startsWith('/')) {
+        const url = new URL(archive, location.href);
+        return url.origin === location.origin ? url.href : '';
+    }
+    const endpoint = vmEndpoint('pmtiles');
+    if (!endpoint) return '';
+    let url = vmWithParam(endpoint, 'name', archive);
+    const v = (vmConfig().pmtiles_v || {})[archive];
+    if (v) url = vmWithParam(url, 'v', String(v));
+    return url;
+}
+
+/** Style object of a local map (protomaps.js must be loaded: vmLoadProtomaps) */
+function vmLocalStyle(name, lang, colors = null) {
+    const local = vmParseLocalStyle(name);
+    const empty = { version: 8, sources: {}, layers: [] };
+    if (!local) return empty;
+    if (!vmProtomaps) {
+        console.warn('[maps] local map style used before protomaps.js was loaded:', name);
+        return empty;
+    }
+    const archiveUrl = vmLocalArchiveUrl(local.archive);
+    if (!archiveUrl) {
+        console.error('[maps] local map not available (endpoint missing or foreign host):', local.archive);
+        return empty;
+    }
+    const flavor = vmProtomapsFlavor(vmProtomaps.namedFlavor(local.flavor), colors);
+    return {
+        version: 8,
+        glyphs: VM_PROTOMAPS_ASSETS + 'fonts/{fontstack}/{range}.pbf',
+        sprite: VM_PROTOMAPS_ASSETS + 'sprites/v4/' + local.flavor,
+        sources: {
+            [VM_LOCAL_SOURCE]: {
+                type: 'vector',
+                url: 'pmtiles://' + archiveUrl,
+                attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>',
+            },
+        },
+        layers: vmProtomaps.layers(VM_LOCAL_SOURCE, flavor, { lang: String(lang || 'de').slice(0, 2) }),
+        metadata: { 'maps:local': local },
+    };
+}
+
+/** Remember on the map which local map it shows (theme, language) – or that it shows none */
+function vmNoteLocalStyle(map, name, lang) {
+    const local = typeof name === 'string' ? vmParseLocalStyle(name) : null;
+    map._vmLocal = local ? Object.assign({ name, lang: String(lang || vmLang()).slice(0, 2) }, local) : null;
+}
+
+/** Theme colours on a local map: the Protomaps layers with a themed flavour, colours set as paint properties */
+function vmApplyLocalTheme(map, colors) {
+    const local = map._vmLocal;
+    if (!vmProtomaps || !local) return;
+    const flavor = vmProtomapsFlavor(vmProtomaps.namedFlavor(local.flavor), colors);
+    for (const layer of vmProtomaps.layers(VM_LOCAL_SOURCE, flavor, { lang: local.lang })) {
+        if (!map.getLayer(layer.id) || !layer.paint) continue;
+        for (const [prop, value] of Object.entries(layer.paint)) {
+            if (!/color$/.test(prop)) continue;
+            try { vmSetPaint(map, layer.id, prop, value); } catch (_) { /* read-only property */ }
+        }
+    }
+}
+
+/** Glyph ranges that are not bundled: Protomaps assets through the proxy */
+function vmLocalGlyphUrl(url) {
+    if (!url.startsWith(VM_PROTOMAPS_ASSETS + 'fonts/')) return null;
+    const m = /fonts\/([^/]+)\/(\d+-\d+)\.pbf$/.exec(url);
+    if (!m) return null;
+    if (VM_LOCAL_FONTS.includes(decodeURIComponent(m[1])) && VM_LOCAL_GLYPH_RANGES.includes(m[2])) return null;
+    return vmProxyUrl('https://protomaps.github.io/basemaps-assets/fonts/' + m[1] + '/' + m[2] + '.pbf');
+}
+
 /** Fonts, die OpenFreeMap tatsächlich hostet */
 const VM_OFM_KNOWN_FONTS = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic', 'Noto Sans Bold Italic'];
 
 function vmTransformRequest(url) {
+    const glyph = vmLocalGlyphUrl(url);
+    if (glyph) return { url: glyph };
     // OFM-Glyphen: nur ersten Font verwenden + auf bekannte OFM-Fonts normalisieren
     if (url.includes('tiles.openfreemap.org/fonts/')) {
         url = url.replace(/(openfreemap\.org\/fonts\/)([^/]+)(\/\d)/, (_, pre, stack, after) => {
@@ -1998,6 +2182,7 @@ function vmThemeLayerGroup(layer) {
 
 function vmApplyTheme(map, colors) {
     if (!colors) return;
+    if (map._vmLocal) { vmApplyLocalTheme(map, colors); return; }
     // isStyleLoaded() prueft auch ob Tiles geladen sind -> gibt false waehrend Tiles streamen.
     // Wir brauchen nur die Layer-Definitionen (Style-JSON), nicht geladene Tiles.
     const layers = map.getStyle()?.layers;
@@ -2202,9 +2387,11 @@ function vmSetStyleKeepingOwn(map, style) {
     if (map._vmEl) vmCollapseSpider(map._vmEl, false);
     if (typeof style === 'string') {
         map._vmBaseStyle = style.startsWith('http') ? style : vmResolveBaseStyle(style);
-        map._vmNoLanguage = map._vmBaseStyle.startsWith('basemap-de');
+        map._vmNoLanguage = map._vmBaseStyle.startsWith('basemap-de') || !!vmParseLocalStyle(style);
     }
-    map.setStyle(typeof style === 'string' ? vmProxyStyleUrl(style) : style, {
+    const lang = map._vmLocal ? map._vmLocal.lang : (map._vmEl && map._vmEl.getAttribute('language')) || vmLang();
+    vmNoteLocalStyle(map, style, lang);
+    map.setStyle(typeof style === 'string' ? vmProxyStyleUrl(style, lang) : style, {
         diff: false,
         transformStyle: (previous, next) => {
             if (!previous) return next;
@@ -2341,7 +2528,7 @@ function vmResolveAppearance(el, dark) {
     const mapStyle = el.getAttribute('map-style') || cfg.style || 'liberty';
     const isRaster = VM_RASTER_STYLES.includes(mapStyle);
     const isUrl = mapStyle.startsWith('http');
-    const isThemeStyle = !isRaster && !isUrl && !VM_OFM_STYLES.includes(mapStyle) && !VM_EXTRA_STYLES[mapStyle];
+    const isThemeStyle = !isRaster && !isUrl && !VM_OFM_STYLES.includes(mapStyle) && !VM_EXTRA_STYLES[mapStyle] && !vmParseLocalStyle(mapStyle);
     const light = isRaster ? null : vmParseColorsAttr(el, 'theme-colors');
     if (light) {
         const darkColors = vmParseColorsAttr(el, 'theme-colors-dark');
@@ -2417,6 +2604,15 @@ function vmUpdateAppearance(el) {
  * @param {string} lang  — ISO-639-1 (z. B. 'de', 'en', 'fr')
  */
 function vmSetLanguage(map, lang) {
+    // local maps: the Protomaps layers are built for one language – rebuild the style when it changes
+    if (lang && map._vmLocal) {
+        const short = String(lang).slice(0, 2);
+        if (map._vmLocal.lang !== short) {
+            map._vmLocal.lang = short;
+            vmSetStyleKeepingOwn(map, map._vmLocal.name);
+        }
+        return;
+    }
     if (!lang || !map.isStyleLoaded() || map._vmNoLanguage) return;
     // basemap.de (auch nach Stilwechsel in Demo/Picker): nur deutsche Namen – Beschriftung nicht umstellen
     const sources = map.getStyle().sources || {};
@@ -2988,6 +3184,11 @@ function vmShowMapError(el, err) {
 
 function vmBuildMap(el) {
     if (el._vmMapBuilt) return;
+    // local maps need protomaps.js (PMTiles protocol, basemap layers) before the style can be built
+    if (!vmProtomaps && vmUsesLocalStyle(el)) {
+        vmLoadProtomaps().then(() => vmBuildMap(el), (err) => vmShowMapError(el, err));
+        return;
+    }
     el._vmMapBuilt = true;
 
     // center="lat,lng" hat Priorität, dann einzelne lat/lng-Attribute, sonst Deutschland-Mitte
@@ -3044,7 +3245,7 @@ function vmBuildMap(el) {
     const t = vmI18n();
     const map = new maplibregl.Map({
         container,
-        style: vmProxyStyleUrl(mapStyle),
+        style: vmProxyStyleUrl(mapStyle, lang),
         validateStyle: false,
         center: [startLng, startLat],
         zoom,
@@ -3081,6 +3282,7 @@ function vmBuildMap(el) {
     map._vmBaseStyle = mapStyle.startsWith('http') ? mapStyle : vmResolveBaseStyle(mapStyle);
     // basemap.de hat keine Namen in anderen Sprachen – Beschriftung nicht umstellen (sonst blieben Felder leer)
     map._vmNoLanguage = map._vmBaseStyle.startsWith('basemap-de');
+    vmNoteLocalStyle(map, mapStyle, lang);
     vmRegisterMap(map);
 
     // show the map once the theme is applied (no flash of the unstyled map)

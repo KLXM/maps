@@ -25,6 +25,8 @@ final class Settings
         'language' => '',
         'proxy_extra_domains' => [],
         'cache_ttl' => 30,
+        // largest extract of the offline assistant (MB)
+        'offline_max_mb' => 2048,
     ];
 
     /** Map styles (key → label key of the lang files); custom themes are valid as style too */
@@ -58,7 +60,8 @@ final class Settings
             $clean['load_frontend'] = is_bool($v) ? $v : in_array($v, [1, '1', 'true', 'on', 'yes'], true);
         }
         foreach (['default_style', 'default_theme'] as $k) {
-            if (array_key_exists($k, $settings) && is_string($settings[$k]) && 1 === preg_match('/^[a-z0-9_-]{0,60}$/', $settings[$k])) {
+            // local maps: local:<archive>[:<flavor>]
+            if (array_key_exists($k, $settings) && is_string($settings[$k]) && 1 === preg_match('/^([a-z0-9_-]{0,60}|local:[a-z0-9_-]{1,60}(:[a-z]{1,12})?)$/', $settings[$k])) {
                 $clean[$k] = $settings[$k];
             }
         }
@@ -73,6 +76,10 @@ final class Settings
         }
         if (array_key_exists('cache_ttl', $settings) && is_numeric($settings['cache_ttl'])) {
             $clean['cache_ttl'] = max(1, min(365, (int) $settings['cache_ttl']));
+        }
+
+        if (array_key_exists('offline_max_mb', $settings) && is_numeric($settings['offline_max_mb'])) {
+            $clean['offline_max_mb'] = max(10, min(1_000_000, (int) $settings['offline_max_mb']));
         }
 
         return $clean;
