@@ -21,7 +21,7 @@ use function Redaxo\Core\View\escape;
 $addon = MapsAddon::instance();
 $csrf = CsrfToken::factory('maps_settings');
 $fixed = MapsAddon::fixedSettings();
-$isAdmin = Core::requireUser()->isAdmin();
+$isAdmin = Core::requireUser()->admin;
 $func = Request::post('func', 'string', '');
 
 if ('' !== $func && !$csrf->isValid()) {
