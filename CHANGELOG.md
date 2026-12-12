@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.0.0-beta.7 – 2026-12-12
 
 - Backend: Beschriftungen stehen im Core jetzt immer über den Feldern (REDAXO-Core #6871) – die eigene Umstellung auf `data-layout="vertical"` in Demo und Themes entfällt.
 
