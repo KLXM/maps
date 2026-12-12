@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Backend: Beschriftungen stehen im Core jetzt immer über den Feldern (REDAXO-Core #6871) – die eigene Umstellung auf `data-layout="vertical"` in Demo und Themes entfällt.
+
 ## 1.0.0-beta.6 – 2026-12-12
 
 - Behoben: Suche oder Filter über viele Orte warfen „Cannot read properties of undefined (reading 'map')“ – die Bedienelemente für die Tastatur wurden aus noch nicht aktualisierten Kartendaten gebaut. Sie warten jetzt auf die neuen Daten.

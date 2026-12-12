@@ -96,9 +96,6 @@ $controls = Ui::field(Ui::t('maps_demo_style'), Ui::select('style', $styles, 'li
     )), Ui::t('maps_demo_options_note'))
     . Ui::field(Ui::t('maps_demo_route_to'), Ui::input('route_to', 'Duisburg Hauptbahnhof', 'maps-pg-route-to', ['data-pg' => 'route-to']), 'maps-pg-route-to', Ui::t('maps_demo_route_to_note'));
 
-// labels above the controls (narrow column): core attribute of the field
-$controls = str_replace('<div class="rex-field">', '<div class="rex-field" data-layout="vertical">', $controls);
-
 $i18n = [];
 foreach (['code_html', 'code_php', 'code_yform', 'code_module'] as $k) {
     $i18n[$k] = I18n::rawMsg('maps_demo_' . $k);

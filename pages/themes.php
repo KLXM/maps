@@ -127,9 +127,6 @@ $form = Ui::field(Ui::t('maps_themes_name'), Ui::input('vm_te_name', '', 'vm-te-
     . '</div>'
     . '<div id="vm-te-msg" aria-live="polite"></div>';
 
-// stacked fields: the column of the form is narrow
-$form = str_replace('<div class="rex-field">', '<div class="rex-field" data-layout="vertical">', $form);
-
 $preview = '<div class="vm-te-preview-head">'
     . '<h3 class="vm-te-heading" id="vm-te-preview-title">' . Ui::t('maps_themes_preview') . '</h3>'
     . '<div class="vm-te-preview-tools">'
