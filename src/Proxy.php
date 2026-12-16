@@ -529,6 +529,10 @@ final class Proxy
      * Does an If-None-Match header match this ETag? Weak comparison (RFC 9110, 13.1.2): lists, weak validators
      * (W/"…", e.g. after compression by the web server) and "*". The quoted tags are extracted instead of splitting
      * at commas, because an ETag may contain a comma.
+     *
+     * Same comparison as the core (`Response::sendEtag()`, redaxo/core#6868), which keeps it private: the JSON and SVG
+     * endpoints use the core (`JsonResponse::etag()`), only the files of the proxy cache and PMTiles (file ETag,
+     * ranges, `If-Range`) need it here.
      */
     public static function etagMatches(string $ifNoneMatch, string $etag): bool
     {

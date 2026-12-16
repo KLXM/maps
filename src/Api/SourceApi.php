@@ -2,7 +2,6 @@
 
 namespace Klxm\Maps\Api;
 
-use Klxm\Maps\Proxy;
 use Klxm\Maps\Source\Source;
 use Klxm\Maps\Source\Sources;
 use Override;
@@ -39,11 +38,8 @@ final class SourceApi extends ApiFunction
             // details only in the backend (page "Datenquellen"), never to visitors
             JsonResponse::send(['error' => 'Source not available'], 500);
         }
-        $etag = '"' . md5((string) json_encode($data)) . '"';
-        $headers = ['ETag' => $etag, 'Cache-Control' => 'public, max-age=60, stale-while-revalidate=300'];
-        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
-            JsonResponse::notModified($headers);
-        }
+        $headers = ['Cache-Control' => 'public, max-age=60, stale-while-revalidate=300'];
+        JsonResponse::etag(md5((string) json_encode($data)), $headers);
         JsonResponse::send($data, 200, $headers);
     }
 }

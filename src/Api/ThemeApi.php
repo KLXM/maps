@@ -2,7 +2,6 @@
 
 namespace Klxm\Maps\Api;
 
-use Klxm\Maps\Proxy;
 use Klxm\Maps\ThemeManager;
 use Override;
 use Redaxo\Core\ApiFunction\ApiFunction;
@@ -31,11 +30,8 @@ final class ThemeApi extends ApiFunction
         if (is_string($theme['dark'] ?? null) && '' !== $theme['dark']) {
             $data['dark'] = $theme['dark'];
         }
-        $etag = '"' . md5((string) json_encode($data)) . '"';
-        $headers = ['ETag' => $etag, 'Cache-Control' => isset($_GET['v']) ? 'public, max-age=31536000, immutable' : 'public, no-cache'];
-        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
-            JsonResponse::notModified($headers);
-        }
+        $headers = ['Cache-Control' => isset($_GET['v']) ? 'public, max-age=31536000, immutable' : 'public, no-cache'];
+        JsonResponse::etag(md5((string) json_encode($data)), $headers);
         JsonResponse::send($data, 200, $headers);
     }
 }

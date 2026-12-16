@@ -2,7 +2,6 @@
 
 namespace Klxm\Maps\Api;
 
-use Klxm\Maps\Proxy;
 use Klxm\Maps\RegionGroupManager;
 use Override;
 use Redaxo\Core\ApiFunction\ApiFunction;
@@ -41,16 +40,8 @@ final class RegionsApi extends ApiFunction
         if (null === $file) {
             JsonResponse::send(['error' => 'Group not found'], 404);
         }
-        $etag = '"' . md5($key . '|' . $action . '|' . filemtime($file) . '|' . filesize($file)) . '"';
-        $cache = ['ETag' => $etag, 'Cache-Control' => 'public, max-age=300', 'Access-Control-Allow-Origin' => '*'];
-        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
-            Response::cleanOutputBuffers();
-            http_response_code(304);
-            foreach ($cache as $k => $v) {
-                header($k . ': ' . $v);
-            }
-            exit;
-        }
+        $cache = ['Cache-Control' => 'public, max-age=300', 'Access-Control-Allow-Origin' => '*'];
+        JsonResponse::etag(md5($key . '|' . $action . '|' . filemtime($file) . '|' . filesize($file)), $cache);
 
         $item = RegionGroupManager::get($key) ?? [];
         $empty = ['type' => 'FeatureCollection', 'features' => []];

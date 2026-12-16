@@ -3,7 +3,6 @@
 namespace Klxm\Maps\Api;
 
 use Klxm\Maps\Point;
-use Klxm\Maps\Proxy;
 use Klxm\Maps\Svg\SvgMaps;
 use Override;
 use Redaxo\Core\ApiFunction\ApiFunction;
@@ -36,17 +35,13 @@ final class SvgApi extends ApiFunction
         if (null === $params) {
             JsonResponse::send(['error' => 'Invalid signature'], 403);
         }
-        $etag = '"' . md5(SvgMaps::VERSION . '|' . (string) ($_GET['q'] ?? '')) . '-' . (int) (time() / SvgMaps::TTL) . '"';
         $headers = [
-            'ETag' => $etag,
             'Cache-Control' => 'public, max-age=86400',
             'X-Content-Type-Options' => 'nosniff',
             // the SVG is a document of its own: no scripts, only its own style element (dark mode)
             'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'",
         ];
-        if (Proxy::etagMatches((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
-            JsonResponse::notModified($headers);
-        }
+        JsonResponse::etag(md5(SvgMaps::VERSION . '|' . (string) ($_GET['q'] ?? '')) . '-' . (int) (time() / SvgMaps::TTL), $headers);
 
         $svg = null;
         if ('regions' === ($params['kind'] ?? '') && is_string($params['key'] ?? null)) {

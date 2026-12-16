@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- ETag der Endpunkte für Themes, Profile, Datenquellen, Regionen und SVG-Karten über den Core (`Response::sendEtag()`): Seit REDAXO-Core #6868 vergleicht er schwach und nimmt Listen – auch mit `W/"…"`, wenn der Webserver komprimiert. Die Antwort 304 behält dabei Cache-Control und die übrigen Kopfzeilen. Nur Proxy-Cache und PMTiles (Datei-ETag, Bereiche, `If-Range`) vergleichen weiter selbst, weil der Vergleich des Cores nicht öffentlich ist.
+- Fehlerantworten (z. B. „nicht gefunden“) senden kein ETag mehr.
+- **Verlangt** REDAXO-Core 6.x ab #6868 (Merge vom 15.12.2026).
+
 ## 1.0.0-beta.7 – 2026-12-12
 
 - Backend: Beschriftungen stehen im Core jetzt immer über den Feldern (REDAXO-Core #6871) – die eigene Umstellung auf `data-layout="vertical"` in Demo und Themes entfällt.
