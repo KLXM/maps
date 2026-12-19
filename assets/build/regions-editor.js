@@ -255,7 +255,7 @@
 
     function buildProxyUrl(proxyBase, targetUrl) {
         var url = new URL(proxyBase, window.location.href);
-        url.searchParams.set('target_url', targetUrl);
+        url.searchParams.set('url', targetUrl);
         return url.toString();
     }
 

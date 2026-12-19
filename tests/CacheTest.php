@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Klxm\Maps\Tests;
 
 use InvalidArgumentException;
-use Klxm\Maps\Cache\CacheCleanup;
 use Klxm\Maps\Cache\StyleTiles;
 use Klxm\Maps\Cache\TileMath;
 use Klxm\Maps\Cache\WarmArea;
@@ -107,24 +106,6 @@ final class CacheTest extends TestCase
         self::assertCount(1, WarmArea::cleanList([['bbox' => [1, 1, 2, 2]], ['bbox' => 'x'], 'nonsense']));
         self::assertSame([['name' => 'a', 'bbox' => [1.0, 1.0, 2.0, 2.0], 'minzoom' => 0, 'maxzoom' => 14, 'style' => '']],
             Settings::clean(['cache_warm_areas' => [['name' => 'a', 'bbox' => [1, 1, 2, 2]]]])['cache_warm_areas']);
-    }
-
-    public function testCleanupSelection(): void
-    {
-        $now = 1_000_000_000;
-        $day = 86400;
-        $entries = [
-            ['path' => 'old.pbf', 'size' => 10, 'mtime' => $now - 70 * $day],
-            ['path' => '.x.tmp', 'size' => 1, 'mtime' => $now - 7200],
-            ['path' => '.y.tmp', 'size' => 1, 'mtime' => $now - 60],
-            ['path' => 'a.pbf', 'size' => 100, 'mtime' => $now - 5 * $day],
-            ['path' => 'b.pbf', 'size' => 100, 'mtime' => $now - 2 * $day],
-            ['path' => 'c.pbf', 'size' => 100, 'mtime' => $now - 1 * $day],
-        ];
-        self::assertSame(['old.pbf', '.x.tmp'], CacheCleanup::select($entries, $now, 60));
-        // size limit: the oldest of the rest go first until 301 - 200 <= 150
-        self::assertSame(['old.pbf', '.x.tmp', 'a.pbf', 'b.pbf'], CacheCleanup::select($entries, $now, 60, 150));
-        self::assertSame(['.x.tmp'], CacheCleanup::select($entries, $now, 0));
     }
 
     public function testSettings(): void

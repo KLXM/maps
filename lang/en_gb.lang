@@ -350,7 +350,7 @@ maps_settings_language_page = Language of the page
 maps_settings_language_notice = Two-letter code (de, en, fr …); empty = language of the page or user.
 maps_settings_proxy = Proxy
 maps_settings_proxy_domains = Further allowed addresses
-maps_settings_proxy_domains_notice = One address per line, starting with https://, e.g. https://tiles.example.org/. Other addons extend the list via the extension point MAPS_PROXY_DOMAINS.
+maps_settings_proxy_domains_notice = One address per line, starting with https://, e.g. https://tiles.example.org/. The requests go through the central proxy (System › Proxy, source "maps"); projects also extend the list with the extension point PROXY_SOURCE.
 maps_settings_cache_ttl = Tiles in the cache (days)
 maps_settings_cache_ttl_notice = Tiles, fonts and map styles; address search 1 day, routes 1 hour, weather 15 minutes. Clean-up, maximum size and pre-filling: page "Cache".
 maps_settings_saved = The settings have been saved.
@@ -681,7 +681,9 @@ maps_cache_max_age = Delete unused files after (days)
 maps_cache_max_age_notice = Files not renewed for this long are removed by the proxy bit by bit.
 maps_cache_max_size = Maximum size (MB)
 maps_cache_max_size_notice = Above it, the clean-up deletes the oldest files first. 0 = no limit.
-maps_cache_cleanup_cron = Automatically: cronjob "maps_cache_cleanup" (daily 3:30, console cronjob:run) or console maps:cache:clean.
+maps_cache_cleanup_cron = Automatically: cronjob "proxy_cleanup" (daily 3:30, console cronjob:run) or console proxy:clean maps. Overview of all external sources: System › Proxy.
+maps_proxy_label = Maps (maps)
+maps_proxy_source = Map styles, tiles, fonts, address search, routes and weather for the maps. Kept in the data folder, so pre-filled areas survive clearing the cache.
 maps_cache_warm = Pre-fill
 maps_cache_warm_intro = Load the tiles of an area in advance – the map is fast there at once, even if the provider fails for a while. The cronjob "maps_cache_warm" (Sundays 4:00) and console maps:cache:warm fill all areas of this list.
 maps_cache_areas_none = No area yet.

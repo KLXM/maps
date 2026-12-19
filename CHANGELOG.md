@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-beta.9 – unveröffentlicht
+
+- Proxy über das neue Basis-AddOn **klxm/proxy** (Quelle `maps`): Positivliste, Cache, ETag/304, gzip, Pause bei Störungen und Aufräumen liegen jetzt dort; die Verwaltung aller Quellen steht unter *System › Proxy*. Endpunkt `index.php?rex-api-call=proxy&source=maps&url=…`; `maps_proxy&target_url=…` funktioniert noch, ist aber veraltet.
+- Konsole: `proxy:stats` und `proxy:clean maps` ersetzen `maps:cache:stats` und `maps:cache:clean`; der Cronjob `proxy_cleanup` ersetzt `maps_cache_cleanup`. `maps:cache:warm` bleibt.
+- Positivliste erweitern jetzt auch über den Extension Point `PROXY_SOURCE` (`MAPS_PROXY_DOMAINS` gilt weiter).
+- Adresssuche (Nominatim) wird 30 Tage gecacht, höchstens eine Anfrage pro Sekunde.
+- Der Cache liegt jetzt in `var/data/addons/proxy/maps/`; der alte Ordner `var/data/addons/maps/proxy/` kann gelöscht werden.
+- **Verlangt** klxm/proxy.
+
 ## 1.0.0-beta.8 – 2026-12-16
 
 - ETag der Endpunkte für Themes, Profile, Datenquellen, Regionen und SVG-Karten über den Core (`Response::sendEtag()`): Seit REDAXO-Core #6868 vergleicht er schwach und nimmt Listen – auch mit `W/"…"`, wenn der Webserver komprimiert. Die Antwort 304 behält dabei Cache-Control und die übrigen Kopfzeilen. Nur Proxy-Cache und PMTiles (Datei-ETag, Bereiche, `If-Range`) vergleichen weiter selbst, weil der Vergleich des Cores nicht öffentlich ist.

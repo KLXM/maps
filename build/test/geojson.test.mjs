@@ -83,7 +83,7 @@ test('features → markers without mapping (legacy): name, simplestyle colour/sy
 });
 
 test('data URLs: same origin direct, other hosts through the proxy', () => {
-    const proxy = (u) => '/index.php?rex-api-call=maps_proxy&url=' + encodeURIComponent(u);
+    const proxy = (u) => '/index.php?rex-api-call=proxy&source=maps&url=' + encodeURIComponent(u);
     const origin = 'https://site.example';
     assert.equal(p.vmResolveDataUrl('/media/a.geojson', origin, proxy), '/media/a.geojson');
     assert.equal(p.vmResolveDataUrl('data/a.json', origin, proxy), 'data/a.json');

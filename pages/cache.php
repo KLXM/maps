@@ -1,22 +1,24 @@
 <?php
 
 /**
- * Proxy cache (admins only): size, clean up, clear; pre-filling of areas (setting cache_warm_areas) – the cronjobs
- * maps_cache_cleanup and maps_cache_warm and the console commands maps:cache:* do the same without the browser.
+ * Cache of the source "maps" of the central proxy (admins only): size, clean up, clear; pre-filling of areas (setting
+ * cache_warm_areas). Without the browser: cronjob proxy_cleanup and console proxy:clean maps (klxm/proxy), cronjob
+ * maps_cache_warm and console maps:cache:warm.
  */
 
 use Klxm\Maps\Backend\Ui;
-use Klxm\Maps\Cache\ProxyCache;
 use Klxm\Maps\Cache\TileMath;
 use Klxm\Maps\Cache\TileWarmer;
 use Klxm\Maps\Cache\WarmArea;
 use Klxm\Maps\Form\StyleChoices;
 use Klxm\Maps\MapsAddon;
+use Klxm\Maps\MapsProxySource;
 use Klxm\Maps\RegionGroupManager;
 use Klxm\Maps\Settings;
 use Redaxo\Core\Core;
 use Redaxo\Core\Http\Request;
 use Redaxo\Core\Security\CsrfToken;
+use Klxm\Proxy\Proxy;
 use Redaxo\Core\View\Message;
 
 use function Redaxo\Core\View\escape;
@@ -60,12 +62,12 @@ $warmMessage = static function (WarmArea $area, array $r): string {
 
 switch ($func) {
     case 'clean':
-        $d = ProxyCache::clean();
-        $message = Message::success(Ui::t('maps_cache_cleaned', $d['files'], ProxyCache::formatBytes($d['bytes'])));
+        $d = Proxy::clean(MapsProxySource::NAME);
+        $message = Message::success(Ui::t('maps_cache_cleaned', $d['files'], Ui::bytes($d['bytes'])));
         break;
 
     case 'clear':
-        $message = ProxyCache::clear() ? Message::success(Ui::t('maps_cache_cleared')) : Message::error(Ui::t('maps_cache_clear_error'));
+        $message = Proxy::clear(MapsProxySource::NAME) ? Message::success(Ui::t('maps_cache_cleared')) : Message::error(Ui::t('maps_cache_clear_error'));
         break;
 
     case 'save_cleanup':
@@ -127,10 +129,10 @@ $areas = (array) $addon->setting('cache_warm_areas');
 echo $message;
 
 // ---------- content ----------
-$stats = ProxyCache::stats();
+$stats = Proxy::stats(MapsProxySource::NAME);
 $dl = '<table class="rex-table"><tbody>'
     . '<tr><th scope="row">' . Ui::t('maps_cache_files') . '</th><td>' . escape(number_format($stats['files'], 0, ',', '.')) . '</td></tr>'
-    . '<tr><th scope="row">' . Ui::t('maps_cache_bytes') . '</th><td>' . escape(ProxyCache::formatBytes($stats['bytes'])) . '</td></tr>'
+    . '<tr><th scope="row">' . Ui::t('maps_cache_bytes') . '</th><td>' . escape(Ui::bytes($stats['bytes'])) . '</td></tr>'
     . '<tr><th scope="row">' . Ui::t('maps_cache_oldest') . '</th><td>' . (null === $stats['oldest'] ? '–' : escape(date('d.m.Y H:i', $stats['oldest']))) . '</td></tr>'
     . '</tbody></table>';
 $buttons = '<div class="rex-button-toolbar">'

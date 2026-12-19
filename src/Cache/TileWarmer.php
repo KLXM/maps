@@ -4,9 +4,12 @@ namespace Klxm\Maps\Cache;
 
 use InvalidArgumentException;
 use Klxm\Maps\MapsAddon;
-use Klxm\Maps\Proxy;
+use Klxm\Maps\MapsProxySource;
 use Klxm\Maps\ThemeManager;
+use Klxm\Proxy\Proxy;
 
+use function in_array;
+use function is_array;
 use function microtime;
 
 /**
@@ -26,15 +29,13 @@ final class TileWarmer
     {
         $result = ['total' => 0, 'cached' => 0, 'fetched' => 0, 'failed' => 0, 'skipped' => 0, 'done' => false, 'error' => ''];
         $started = microtime(true);
-        $allowed = Proxy::allowedDomains();
 
         $style = '' !== $area->style ? $area->style : (string) MapsAddon::instance()->setting('default_style');
         $styleUrl = StyleTiles::styleUrl($style, ThemeManager::getBaseStyleMap());
-        if (null === $styleUrl || !StyleTiles::mayPrefill($styleUrl) || !in_array(Proxy::warm($styleUrl, $allowed), ['cached', 'fetched'], true)) {
+        if (null === $styleUrl || !StyleTiles::mayPrefill($styleUrl) || !in_array(Proxy::warm($styleUrl, MapsProxySource::NAME), ['cached', 'fetched'], true)) {
             return ['error' => 'style'] + $result;
         }
-        $file = Proxy::cachedFile($styleUrl);
-        $json = null !== $file ? json_decode((string) @file_get_contents($file), true) : null;
+        $json = Proxy::get($styleUrl, MapsProxySource::NAME)?->json();
         $sources = is_array($json) ? StyleTiles::sources($json) : [];
         $sources = array_values(array_filter($sources, static fn (array $s): bool => StyleTiles::mayPrefill($s['tiles'][0])));
         if ([] === $sources) {
@@ -68,7 +69,7 @@ final class TileWarmer
                         ++$result['skipped'];
                         continue;
                     }
-                    $status = Proxy::warm($url, $allowed);
+                    $status = Proxy::warm($url, MapsProxySource::NAME);
                     if ('paused' === $status) {
                         // the provider fails or limits us: stop, the next run continues
                         return ['error' => 'upstream'] + $result;

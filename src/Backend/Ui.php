@@ -100,6 +100,16 @@ final class Ui
         return '<button class="rex-button"' . self::attrs(['type' => 'submit', 'data-variant' => '' !== $variant ? $variant : null] + $attrs) . '>' . $label . '</button>';
     }
 
+    /** "1,5 MB" */
+    public static function bytes(int $bytes): string
+    {
+        return match (true) {
+            $bytes >= 1_073_741_824 => number_format($bytes / 1_073_741_824, 2, ',', '.') . ' GB',
+            $bytes >= 1_048_576 => number_format($bytes / 1_048_576, 1, ',', '.') . ' MB',
+            default => number_format($bytes / 1024, 0, ',', '.') . ' KB',
+        };
+    }
+
     /** $body is HTML */
     public static function section(string $title, string $body, bool $collapsible = false, bool $collapsed = false, string $options = ''): string
     {

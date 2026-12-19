@@ -8,6 +8,7 @@
 use Klxm\Maps\Backend\Ui;
 use Klxm\Maps\Maps;
 use Klxm\Maps\MapsAddon;
+use Klxm\Maps\MapsProxySource;
 use Klxm\Maps\RegionGroupManager;
 use Redaxo\Core\Core;
 use Redaxo\Core\Filesystem\Url;
@@ -108,7 +109,7 @@ if ($showForm) {
     $builder = '<div id="vm-region-group-builder"' . Ui::attrs([
         'data-initial-payload' => (string) json_encode($initialPayload, JSON_UNESCAPED_UNICODE),
         'data-initial-group-key' => $currentKey,
-        'data-proxy-url' => Maps::endpoint('maps_proxy'),
+        'data-proxy-url' => Maps::endpoint('proxy', ['source' => MapsProxySource::NAME]),
         'data-regions-api-url' => Maps::endpoint('maps_regions'),
         'data-i18n' => (string) json_encode($i18n, JSON_UNESCAPED_UNICODE),
     ]) . '>'

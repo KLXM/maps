@@ -3,15 +3,12 @@
 namespace Klxm\Maps;
 
 use InvalidArgumentException;
-use Redaxo\Core\Filesystem\Path;
+use Klxm\Proxy\Proxy;
 
 use function asin;
 use function cos;
+use function count;
 use function deg2rad;
-use function fclose;
-use function flock;
-use function fopen;
-use function in_array;
 use function is_array;
 use function is_numeric;
 use function is_string;
@@ -21,6 +18,8 @@ use function preg_match;
 use function sin;
 use function sprintf;
 use function sqrt;
+
+use const M_PI;
 
 /**
  * Geo functions without a map – for addons, console commands and cronjobs. Nothing is rendered, no assets are loaded.
@@ -159,7 +158,7 @@ final class Geo
             'q' => $query,
             'accept-language' => self::language($language),
         ]);
-        $data = Http::getJson($url, 6, 30 * 86400, self::throttle(...));
+        $data = Proxy::get($url, MapsProxySource::NAME)?->json();
         $results = [];
         foreach (is_array($data) ? $data : [] as $row) {
             if (is_array($row) && null !== $result = self::result($row)) {
@@ -180,7 +179,7 @@ final class Geo
             'lon' => sprintf('%.6F', $p->lng),
             'accept-language' => self::language($language),
         ]);
-        $data = Http::getJson($url, 6, 30 * 86400, self::throttle(...));
+        $data = Proxy::get($url, MapsProxySource::NAME)?->json();
 
         return is_array($data) && !isset($data['error']) ? self::result($data) : null;
     }
@@ -197,7 +196,7 @@ final class Geo
             throw new InvalidArgumentException('Unknown mode "' . $mode . '", expected one of driving, cycling, walking.');
         }
         $url = sprintf('%s/%.6F,%.6F;%.6F,%.6F?overview=false', self::ROUTERS[$mode], $from->lng, $from->lat, $to->lng, $to->lat);
-        $data = Http::getJson($url, 8, 86400);
+        $data = Proxy::get($url, MapsProxySource::NAME)?->json();
         $route = $data['routes'][0] ?? null;
         if (!is_array($route) || !is_numeric($route['distance'] ?? null) || !is_numeric($route['duration'] ?? null)) {
             return null;
@@ -233,30 +232,6 @@ final class Geo
         $language = strtolower(substr((string) ($language ?? MapsAddon::instance()->language()), 0, 2));
 
         return 1 === preg_match('/^[a-z]{2}$/', $language) ? $language : 'de';
-    }
-
-    /** Nominatim: at most one request per second for the whole site (lock file in the cache) */
-    private static function throttle(): void
-    {
-        $file = Path::addonCache('maps', 'nominatim.lock');
-        if (!is_dir(dirname($file))) {
-            @mkdir(dirname($file), 0o777, true);
-        }
-        $fp = @fopen($file, 'c+');
-        if (false === $fp) {
-            return;
-        }
-        flock($fp, LOCK_EX);
-        $last = (float) stream_get_contents($fp);
-        $wait = $last + 1.0 - microtime(true);
-        if ($wait > 0) {
-            usleep((int) min(1_000_000, $wait * 1_000_000));
-        }
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, (string) microtime(true));
-        flock($fp, LOCK_UN);
-        fclose($fp);
     }
 
     /** Column name for SQL: letters, digits, underscore, optionally table.column – quoted */

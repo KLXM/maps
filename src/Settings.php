@@ -77,7 +77,7 @@ final class Settings
             $clean['language'] = $settings['language'];
         }
         if (array_key_exists('proxy_extra_domains', $settings) && is_array($settings['proxy_extra_domains'])) {
-            $clean['proxy_extra_domains'] = Proxy::normalizeDomains($settings['proxy_extra_domains']);
+            $clean['proxy_extra_domains'] = ProxyRules::normalizeDomains($settings['proxy_extra_domains']);
         }
         if (array_key_exists('cache_ttl', $settings) && is_numeric($settings['cache_ttl'])) {
             $clean['cache_ttl'] = max(1, min(365, (int) $settings['cache_ttl']));

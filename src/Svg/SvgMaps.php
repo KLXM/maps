@@ -9,17 +9,19 @@ use Klxm\Maps\Cache\TileMath;
 use Klxm\Maps\Http;
 use Klxm\Maps\Maps;
 use Klxm\Maps\MapsAddon;
+use Klxm\Maps\MapsProxySource;
 use Klxm\Maps\Point;
-use Klxm\Maps\Proxy;
 use Klxm\Maps\RegionGroupManager;
 use Klxm\Maps\Theme;
 use Klxm\Maps\ThemeManager;
+use Klxm\Proxy\Proxy as CentralProxy;
 use Redaxo\Core\Filesystem\Path;
 use Redaxo\Core\Translation\I18n;
 
 use function base64_decode;
 use function base64_encode;
 use function bin2hex;
+use function count;
 use function hash_equals;
 use function hash_hmac;
 use function is_array;
@@ -33,7 +35,12 @@ use function md5;
 use function min;
 use function random_bytes;
 use function rtrim;
+use function strlen;
 use function strtr;
+
+use const JSON_PRESERVE_ZERO_FRACTION;
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 
 /**
  * Server-side SVG maps with REDAXO: vector tiles through the proxy cache (whitelist, upstream pause – never from the
@@ -79,7 +86,7 @@ final class SvgMaps
                 return null;
             }
             $url = TileMath::url(StyleTiles::template($source['tiles'], $x, $y), $z, $x, $y, $source['scheme']);
-            $data = null !== $url ? Proxy::fetch($url) : null;
+            $data = null !== $url ? CentralProxy::get($url, MapsProxySource::NAME)?->body() : null;
             if (null !== $data) {
                 ++$loaded;
             }
@@ -309,7 +316,7 @@ final class SvgMaps
     private static function tileSource(): ?array
     {
         $url = StyleTiles::styleUrl(self::TILE_STYLE);
-        $raw = null !== $url ? Proxy::fetch($url) : null;
+        $raw = null !== $url ? CentralProxy::get($url, MapsProxySource::NAME)?->body() : null;
         $style = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($style)) {
             return null;

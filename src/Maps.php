@@ -261,7 +261,7 @@ final class Maps
     {
         $addon = MapsAddon::instance();
         $config = [
-            'proxy' => self::endpoint('maps_proxy'),
+            'proxy' => self::endpoint('proxy', ['source' => MapsProxySource::NAME]),
             'theme' => self::endpoint('maps_theme'),
             // profiles of maps created in the browser (maps in the page HTML are expanded on the server)
             'profile' => self::endpoint('maps_profile'),

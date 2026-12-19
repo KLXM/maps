@@ -7,12 +7,14 @@
 - `src/MapsAddon.php` – Boot: Recht `maps[]`, Ausgabefilter (Frontend), Assets im Backend, Seiten, Einstellungen.
 - `src/Maps.php` – öffentliche API (`tag`, `map`, `assets`, `pickerAttributes` …), Ausgabefilter, Endpunkt-URLs.
 - `src/MapBuilder.php` – Builder; `src/Profile/`, `src/AsMapsProfile.php`, `src/MapsProfile*.php` – Profile.
-- `src/Proxy.php`, `src/Http.php` – Proxy mit Positivliste und Cache; `src/Api/` – ApiFunctions `maps_*`.
+- `src/MapsProxySource.php` (Quelle `maps` für klxm/proxy), `src/ProxyRules.php` (Positivliste, Lebensdauer,
+  Stil-Bereinigung), `src/Http.php` (User-Agent, Schreiben); `src/Api/` – ApiFunctions `maps_*`.
 - `src/Geo.php`, `src/Point.php`, `src/GeoResult.php` – Geo-Funktionen ohne Karte.
 - `src/Theme.php`, `src/ThemeManager.php`, `src/RegionGroupManager.php` – Themes und Regionen (Daten im AddOn-Datenordner).
 - `src/Source/`, `src/AsMapsSource.php`, `src/MapsSource*.php` – Datenquellen (Orte aus Tabellen), Endpunkt `maps_source`.
 - `src/Svg/` – Karten als SVG vom Server (MVT-Decoder, Geometrie, Straßenkarte, Regionen), Endpunkt `maps_svg`.
-- `src/Cache/` – Proxy-Cache: Aufräumen, Vorfüllen (Kachelmathe), Cronjobs; `src/Command/` – Konsole `maps:cache:*`.
+- `src/Cache/` – Vorfüllen (Kachelmathe), Cronjob; `src/Command/` – Konsole `maps:cache:warm`. Cache, Aufräumen und
+  Statistik macht klxm/proxy (`proxy:stats`, `proxy:clean maps`).
 - `src/Form/`, `src/Module/`, `src/YForm/` – Formularfeld, Modul „Karte“, YForm-Feld (YForm optional, `class_exists`-Wache).
 - `assets/build/vectormaps.js` (Loader) + `vectormaps.module.js` (Komponente), Backend-Skripte je Seite;
   `assets/maplibre/` – MapLibre und PMTiles (nur über `npm run vendor`).

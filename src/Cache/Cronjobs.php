@@ -6,19 +6,11 @@ use Redaxo\Core\Cronjob\AsCronjob;
 use RuntimeException;
 
 /**
- * Cronjobs of the proxy cache (core: console cronjob:run, env var REX_CRONJOBS).
+ * Cronjob of maps (core: console cronjob:run, env var REX_CRONJOBS). Cleaning the cache is the cronjob proxy_cleanup
+ * of klxm/proxy.
  */
 final class Cronjobs
 {
-    /** Delete stale temp files, files older than cache_max_age and the oldest ones above cache_max_size */
-    #[AsCronjob('maps_cache_cleanup', '30 3 * * *')]
-    public static function cleanup(): string
-    {
-        $deleted = ProxyCache::clean();
-
-        return $deleted['files'] . ' files deleted (' . ProxyCache::formatBytes($deleted['bytes'], '.', ',') . ')';
-    }
-
     /** Pre-fill the areas of the setting cache_warm_areas (nothing to do without areas) */
     #[AsCronjob('maps_cache_warm', '0 4 * * 0')]
     public static function warm(): string

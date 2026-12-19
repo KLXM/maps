@@ -56,7 +56,7 @@ final class PmTilesApi extends ApiFunction
         header('X-Accel-Buffering: no');
 
         $ifNoneMatch = (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
-        if ('' !== $ifNoneMatch && \Klxm\Maps\Proxy::etagMatches($ifNoneMatch, $etag)) {
+        if ('' !== $ifNoneMatch && \Klxm\Proxy\Proxy::etagMatches($ifNoneMatch, $etag)) {
             http_response_code(304);
             exit;
         }

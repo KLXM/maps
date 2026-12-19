@@ -196,7 +196,7 @@ final class Offline
      */
     public static function builds(int $limit = 7): array
     {
-        $list = Http::getJson(self::BUILDS_URL, 10, 3600) ?? [];
+        $list = \Klxm\Proxy\Proxy::get(self::BUILDS_URL, MapsProxySource::NAME)?->json() ?? [];
         $out = [];
         foreach (array_reverse($list) as $build) {
             $key = is_array($build) ? (string) ($build['key'] ?? '') : '';

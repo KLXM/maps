@@ -706,7 +706,7 @@ your privacy notice). Configuration via a script before the loader:
 ```html
 <script>
 window.VectorMapsConfig = {
-    proxy: false,                      // or 'https://example.org/index.php?rex-api-call=maps_proxy'
+    proxy: false,                      // or 'https://example.org/index.php?rex-api-call=proxy&source=maps'
     lang: 'de',
     style: 'positron',
     i18n: { map_label: 'Map' }
@@ -719,11 +719,12 @@ your own server (the picker then queries Nominatim directly or via the given pro
 
 ## Proxy, privacy, CSP
 
-The browser only talks to your own server. Endpoints (ApiFunctions):
+The browser only talks to your own server. Requests to providers go through the base add-on
+[klxm/proxy](https://github.com/KLXM/proxy) (source `maps`, managed under *System › Proxy*). Endpoints (ApiFunctions):
 
 | Endpoint | Purpose |
 |---|---|
-| `maps_proxy` | Styles, tiles, fonts, search, routes – only addresses on the allow list, cache in the add-on data folder |
+| `proxy` (klxm/proxy, `source=maps`) | Styles, tiles, fonts, search, routes – only addresses on the allow list, cache in `var/data/addons/proxy/maps/` |
 | `maps_theme` | Theme as JSON (ETag; cached immutably with `?v=`) |
 | `maps_theme_action` | Save/delete/import themes (backend, permission `maps[]`, CSRF) |
 | `maps_regions` | Regions as GeoJSON |
@@ -731,7 +732,8 @@ The browser only talks to your own server. Endpoints (ApiFunctions):
 | `maps_profile` | Profile as JSON (for maps created via JS) |
 | `maps_source` | Places of a data source as GeoJSON |
 
-Call: `index.php?rex-api-call=maps_proxy&target_url=…`. The addresses come from `Maps::assets()` (base of the
+Call: `index.php?rex-api-call=proxy&source=maps&url=…` (the old endpoint `maps_proxy&target_url=…` still forwards,
+but is deprecated). The addresses come from `Maps::assets()` (base of the
 website, not `origin + '/'`), so they also work in subfolders.
 
 **Cache:** Tiles, fonts and sprites are valid for as long as "Cache duration" (default 30 days) on the server and in the
@@ -751,23 +753,31 @@ interrupted run continues with the next one.
 
 | Cronjob (`console cronjob:run`) | Schedule | Task |
 |---|---|---|
-| `maps_cache_cleanup` | daily 3:30 | clean up the cache (age, maximum size, stale temp files) |
+| `proxy_cleanup` (klxm/proxy) | daily 3:30 | clean up the cache of all sources (age, maximum size, stale temp files) |
 | `maps_cache_warm` | Sundays 4:00 | pre-fill all areas of `cache_warm_areas` |
 
 Which cronjobs run is controlled by the core via `REX_CRONJOBS` (e.g. `all,-maps_cache_warm`).
 
 ```bash
-php bin/console maps:cache:stats
-php bin/console maps:cache:clean [--max-age=30] [--max-size=500] [--all]
+php bin/console proxy:stats
+php bin/console proxy:clean maps [--all]
 php bin/console maps:cache:warm [--bbox=6.62,51.33,6.93,51.56 --min-zoom=10 --max-zoom=14 --style=positron] [--dry-run]
 ```
 
-**Extending the allow list:** Setting "Additional proxy addresses" or extension point:
+**Extending the allow list:** Setting "Additional proxy addresses" or extension point `PROXY_SOURCE` of klxm/proxy
+(`MAPS_PROXY_DOMAINS` still works):
 
 ```php
-use Redaxo\Core\ExtensionPoint\Extension;
+use Klxm\Proxy\ExtensionPoint\ProxySourceConfig;
+use Redaxo\Core\ExtensionPoint\AsExtension;
 
-Extension::register('MAPS_PROXY_DOMAINS', static fn ($ep) => [...$ep->subject, 'https://tiles.example.org/']);
+#[AsExtension]
+public static function proxySource(ProxySourceConfig $ep): void
+{
+    if ('maps' === $ep->source) {
+        $ep->subject->allow('https://tiles.example.org/');
+    }
+}
 ```
 
 **CSP:** no inline scripts, no `style` attributes; the configuration is in `data-maps-*` on the loader.
@@ -824,7 +834,7 @@ Permission: `maps[]`.
 | vector_maps (REDAXO 5) | Maps (REDAXO 6) |
 |---|---|
 | `<vectormap …>` attributes | unchanged |
-| `index.php?rex-api-call=vector_maps_proxy` | `index.php?rex-api-call=maps_proxy` (likewise `maps_theme`, `maps_regions`, `maps_geocode`) |
+| `index.php?rex-api-call=vector_maps_proxy` | `index.php?rex-api-call=proxy&source=maps&url=…` (likewise `maps_theme`, `maps_regions`, `maps_geocode`) |
 | `PickerWidget::factory()` | `Maps::pickerAttributes()` / form field `#[Location]` |
 | YForm `vector_map_location` | `Klxm\Maps\YForm\Location` (values remain `lat,lng`) |
 | Builder element "Vector Map" | "Map" module or element of fluid plus |

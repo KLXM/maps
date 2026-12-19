@@ -2182,7 +2182,7 @@ const VM_BUILT_IN_THEMES = {
 function vmProxyUrl(url) {
     const proxy = vmEndpoint('proxy');
     // static site / proxy switched off: directly to the provider
-    return proxy ? vmWithParam(proxy, 'target_url', url) : url;
+    return proxy ? vmWithParam(proxy, 'url', url) : url;
 }
 
 /**

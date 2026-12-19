@@ -35,6 +35,7 @@
     },
     "require": {
         "php": "^8.5",
+        "klxm/proxy": "^1.0@dev",
         "redaxo/core": "^6.0@dev"
     },
     "autoload": {
