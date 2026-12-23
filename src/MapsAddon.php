@@ -12,6 +12,7 @@ use Redaxo\Core\ClassDiscovery;
 use Redaxo\Core\Core;
 use Redaxo\Core\ExtensionPoint\Extension;
 use Redaxo\Core\ExtensionPoint\ExtensionPoint;
+use Redaxo\Core\Http\ExtensionPoint\ResponseOutputFilter;
 use Redaxo\Core\Security\Permission;
 use Redaxo\Core\Translation\I18n;
 use Redaxo\Core\View\Asset;
@@ -34,7 +35,7 @@ final class MapsAddon extends Addon
 
         if (!Core::isBackend()) {
             // assets only on pages with a map or picker (setting load_frontend, or used via the PHP API)
-            Extension::register('OUTPUT_FILTER', static fn (ExtensionPoint $ep): string => Maps::filter((string) $ep->subject));
+            Extension::register(ResponseOutputFilter::class, static fn (ExtensionPoint $ep): string => Maps::filter((string) $ep->subject));
 
             return;
         }
