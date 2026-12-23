@@ -5,6 +5,7 @@ namespace Klxm\Maps;
 use Override;
 use Redaxo\Core\Addon\Addon;
 use Redaxo\Core\Backend\Controller;
+use Redaxo\Core\Backend\ExtensionPoint\BackendPageChecked;
 use Redaxo\Core\Backend\MainPage;
 use Redaxo\Core\Backend\Page;
 use Redaxo\Core\ClassDiscovery;
@@ -43,7 +44,7 @@ final class MapsAddon extends Addon
         }
 
         // picker and maps on all backend pages for logged-in users: configuration as rex.maps
-        Extension::register('PAGE_CHECKED', function (): void {
+        Extension::register(BackendPageChecked::class, function (): void {
             Asset::setJsProperty('maps', Maps::jsConfig());
             Asset::addCssFile(Maps::assetUrl('maplibre/maplibre-gl.css'));
             Asset::addCssFile(Maps::assetUrl('build/vectormaps.css'));

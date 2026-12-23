@@ -2,6 +2,7 @@
 
 ## 1.0.0-beta.9 – unveröffentlicht
 
+- An den REDAXO-Core angepasst (#6892, typisierte Extension Points des Backend-Layouts): Picker und Karten im Backend hängen an `BackendPageChecked`. **Verlangt** REDAXO-Core 6.x ab #6892.
 - Proxy über das neue Basis-AddOn **klxm/proxy** (Quelle `maps`): Positivliste, Cache, ETag/304, gzip, Pause bei Störungen und Aufräumen liegen jetzt dort; die Verwaltung aller Quellen steht unter *System › Proxy*. Endpunkt `index.php?rex-api-call=proxy&source=maps&url=…`; `maps_proxy&target_url=…` funktioniert noch, ist aber veraltet.
 - Konsole: `proxy:stats` und `proxy:clean maps` ersetzen `maps:cache:stats` und `maps:cache:clean`; der Cronjob `proxy_cleanup` ersetzt `maps_cache_cleanup`. `maps:cache:warm` bleibt.
 - Positivliste erweitern jetzt auch über den Extension Point `PROXY_SOURCE` (`MAPS_PROXY_DOMAINS` gilt weiter).
