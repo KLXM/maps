@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-beta.11 – unveröffentlicht
+## 1.0.0-beta.11 – 2027-01-02
 
 - Dunkle Karten deutlich besser erkennbar: Fast schwarzes Land (etwa der Seitenhintergrund eines dunklen Designs) wird
   leicht aufgehellt (mindestens ≈ `#22252b`), damit sich die Karte von der Seite abhebt. Straßen sind klar heller als
