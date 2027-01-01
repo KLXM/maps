@@ -47,6 +47,7 @@ final class ProfileForm
             ['export', 'value', ['value' => 'png']],
             ['no-navigation', 'flag'],
             ['interactive', 'value', ['value' => 'false']],
+            ['scroll-protection', 'value', ['value' => 'off']],
             ['controls-position', 'select', ['choices' => ['top-left', 'top-right', 'bottom-left', 'bottom-right']]],
         ],
         'markers' => [
@@ -74,7 +75,7 @@ final class ProfileForm
         ],
         'theme_colors' => [
             ['theme-colors', 'json', ['placeholder' => '{"land": "#f4f1ea", "accent": "#c0392b"}']],
-            ['theme-colors-dark', 'json', ['placeholder' => '{"land": "#16161d"}']],
+            ['theme-colors-dark', 'json', ['placeholder' => '{"land": "#24252d"}']],
         ],
     ];
 

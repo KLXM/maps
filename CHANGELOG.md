@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0-beta.11 – unveröffentlicht
+
+- Dunkle Karten deutlich besser erkennbar: Fast schwarzes Land (etwa der Seitenhintergrund eines dunklen Designs) wird
+  leicht aufgehellt (mindestens ≈ `#22252b`), damit sich die Karte von der Seite abhebt. Straßen sind klar heller als
+  Land und Gebäude, Hauptstraßen heller als Nebenstraßen (Kontrast zum Land etwa 4,6:1 bzw. 2,2:1 statt 2,1:1 bzw.
+  1,4:1), Gewässer und Grünflächen heben sich ab, Beschriftungen bleiben über 4,5:1. Gilt für abgeleitete dunkle
+  Fassungen (`theme-colors-dark`, „Passend zur Website“, dunkles Gegenstück eigener Themes) und für die SVG-Karten.
+- Mitgeliefertes Theme `dark` überarbeitet (Straßen, Wasser und Grün waren kaum vom Land zu unterscheiden).
+- Mitgelieferte helle Themes (`redaxo`, `bright`, `warm`, `mono`) behalten im dunklen Modus ihre Akzentfarbe (Route,
+  Marker) statt alle zum Theme `dark` zu werden.
+- Straßennummern-Schilder (B 55, L 100 …) behalten ihre dunkle Schrift – im dunklen Modus war helle Schrift auf dem
+  hellen Schild unlesbar.
+- Schraffierte Flächen (Fußgängerzonen, Feuchtgebiete) blenden im dunklen Modus nicht mehr.
+- Gruppen (Cluster) verdrängen die Ortsnamen darunter, statt dass die Zahl über dem Namen steht.
+- Scrollschutz für alle Karten, standardmäßig an: Die Seite scrollt über Karten hinweg, zum Zoomen Strg bzw. ⌘ +
+  Mausrad, auf Touch-Geräten bewegen zwei Finger die Karte; ein Hinweis in der Sprache der Seite zeigt es (hell und
+  dunkel passend). Im Vollbild gilt er nicht. Abschalten je Karte mit `scroll-protection="off"`
+  (`MapBuilder::scrollProtection(false)`, Profil: „Ohne Scrollschutz“) oder für die ganze Website in den
+  Einstellungen (*Scrollschutz*, auch per `#[AsMapsSettings]` mit `scroll_protection`).
+
 ## 1.0.0-beta.10 – 2026-12-23
 
 - An den REDAXO-Core angepasst (#6906, typisierte Extension Points für Start, Ausgabe und Sitzung): Karten auf der Website hängen an `ResponseOutputFilter`. **Verlangt** REDAXO-Core 6.x ab #6906.

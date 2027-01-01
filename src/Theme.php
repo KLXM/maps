@@ -25,10 +25,10 @@ final class Theme
      */
     public const array BUILT_IN = [
         'dark' => [
-            'land' => '#16161d', 'water' => '#0a1520', 'green' => '#1a2a18', 'farmland' => '#1e2b1a',
-            'road_major' => '#2a3850', 'road_minor' => '#1e1e2a', 'road_casing' => '#1a1a2a', 'rail' => '#252538',
-            'building' => '#1e1e2e', 'outline' => '#2a2a3a', 'label' => '#b8c8d8', 'label_halo' => '#16161d',
-            'road_label' => '#c8d8e8', 'route_line' => '#4a9cc8',
+            'land' => '#24252d', 'water' => '#2a5279', 'green' => '#2c4a33', 'farmland' => '#27342b',
+            'road_major' => '#7e90b0', 'road_minor' => '#4f5368', 'road_casing' => '#15151b', 'rail' => '#5f6078',
+            'building' => '#2d2d39', 'outline' => '#3a3a48', 'label' => '#d0dae6', 'label_halo' => '#24252d',
+            'road_label' => '#d8e2ee', 'route_line' => '#6cbcea',
         ],
         'redaxo' => [
             'land' => '#f2f5f8', 'water' => '#8fc6eb', 'green' => '#9cc388', 'farmland' => '#cfe0b3',
@@ -57,7 +57,10 @@ final class Theme
     ];
 
     private const string LAND_LIGHT = '#f2efe9';
-    private const string LAND_DARK = '#1b1d22';
+    private const string LAND_DARK = '#24272d';
+
+    /** Lowest luminance of the land on dark maps (≈ #22252b), same as VM_DARK_LAND_MIN */
+    private const float DARK_LAND_MIN = 0.018;
     private const string ACCENT_LIGHT = '#2b7095';
     private const string ACCENT_DARK = '#6cb4e4';
 
@@ -80,24 +83,24 @@ final class Theme
             return null === $rgb ? null : self::toHex($rgb);
         };
 
-        $land = $hex('land') ?? self::LAND_LIGHT;
+        $land = self::liftDarkLand($hex('land') ?? self::LAND_LIGHT);
         $dark = self::luminance($land) < 0.2;
         $ink = $dark ? '#ffffff' : '#000000';
         $accent = $hex('accent') ?? $hex('route_line') ?? ($dark ? self::ACCENT_DARK : self::ACCENT_LIGHT);
         $label = $hex('label') ?? self::mix($land, $ink, $dark ? 0.82 : 0.78);
-        $green = $hex('green') ?? self::mix($land, $dark ? '#2e5a3a' : '#b5d29a', $dark ? 0.55 : 0.6);
+        $green = $hex('green') ?? self::mix($land, $dark ? '#3a7048' : '#b5d29a', $dark ? 0.55 : 0.6);
 
         $derived = [
             'land' => $land,
-            'water' => self::mix($land, $dark ? '#24507a' : '#8fc1e8', $dark ? 0.55 : 0.7),
+            'water' => self::mix($land, $dark ? '#2f6fa8' : '#8fc1e8', $dark ? 0.6 : 0.7),
             'green' => $green,
             'farmland' => self::mix($land, $green, 0.45),
-            'road_major' => self::mix($land, '#ffffff', $dark ? 0.24 : 0.85),
-            'road_minor' => self::mix($land, '#ffffff', $dark ? 0.12 : 0.55),
+            'road_major' => self::mix($land, '#ffffff', $dark ? 0.48 : 0.85),
+            'road_minor' => self::mix($land, '#ffffff', $dark ? 0.24 : 0.55),
             'road_casing' => self::mix($land, '#000000', $dark ? 0.35 : 0.16),
             'rail' => self::mix($land, $label, 0.4),
-            'building' => self::mix($land, $ink, $dark ? 0.1 : 0.09),
-            'outline' => self::mix($land, $ink, $dark ? 0.2 : 0.18),
+            'building' => self::mix($land, $ink, $dark ? 0.06 : 0.09),
+            'outline' => self::mix($land, $ink, $dark ? 0.12 : 0.18),
             'label' => $label,
             'label_halo' => $land,
             'road_label' => self::mix($label, $land, 0.15),
@@ -108,7 +111,7 @@ final class Theme
 
         $out = [];
         foreach (self::KEYS as $key) {
-            $out[$key] = $given($key) ?? $derived[$key];
+            $out[$key] = 'land' === $key && null !== $hex('land') ? $land : ($given($key) ?? $derived[$key]);
         }
         if (isset($colors['halo_width']) && '' !== $colors['halo_width']) {
             $out['halo_width'] = $colors['halo_width'];
@@ -146,7 +149,8 @@ final class Theme
     /**
      * Complete colours of a theme for light or dark, like the component resolves them:
      *  - array: own colours (theme-colors), dark → darkVariant()
-     *  - built-in theme: its colours, dark → the built-in "dark" (vmDarkBuiltInTheme())
+     *  - built-in theme: its colours, dark → darkVariant() of its colours, the accent stays (vmDarkBuiltInColors());
+     *    the built-in "dark" stays as it is
      *  - custom theme: $custom(name) returns the stored data (colors, dark), dark → its counterpart or darkVariant()
      *  - anything else: the neutral default (derive([])), dark → darkVariant([])
      *
@@ -160,7 +164,7 @@ final class Theme
             return $dark ? self::darkVariant($theme) : self::derive($theme);
         }
         if (isset(self::BUILT_IN[$theme])) {
-            return self::derive(self::BUILT_IN[$dark ? 'dark' : $theme]);
+            return $dark && 'dark' !== $theme ? self::darkVariant(self::BUILT_IN[$theme]) : self::derive(self::BUILT_IN[$theme]);
         }
         $data = '' !== $theme && null !== $custom && $depth < 3 ? $custom($theme) : null;
         if (is_array($data) && is_array($data['colors'] ?? null)) {
@@ -175,6 +179,23 @@ final class Theme
         }
 
         return $dark ? self::darkVariant([]) : self::derive([]);
+    }
+
+    /**
+     * Dark land below DARK_LAND_MIN (near-black page backgrounds) is lifted towards white in steps of 1 %, keeping its
+     * hue – like vmLiftDarkLand(); every other colour is returned as it is.
+     */
+    public static function liftDarkLand(string $land): string
+    {
+        if (null === self::parseHex($land) || self::luminance($land) >= self::DARK_LAND_MIN) {
+            return $land;
+        }
+        $out = $land;
+        for ($i = 1; $i <= 30 && self::luminance($out) < self::DARK_LAND_MIN; ++$i) {
+            $out = self::mix($land, '#ffffff', $i / 100);
+        }
+
+        return $out;
     }
 
     /** Relative luminance (WCAG 2.x) of a hex colour, 0 … 1; non-hex → 1 */

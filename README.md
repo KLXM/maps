@@ -143,6 +143,7 @@ Alle Attribute gelten für `<vectormap>` und `<vector-map>`. Werte mit JSON in e
 |---|---|
 | `locate` | Knopf „Mein Standort“ |
 | `fullscreen` | Vollbild (ganzes Element, mit Panel und Infokasten) |
+| `scroll-protection` | Scrollschutz, Standard an (Einstellung *Scrollschutz*): Die Seite scrollt über die Karte hinweg, Strg bzw. ⌘ + Mausrad zoomt, auf Touch-Geräten bewegen zwei Finger die Karte; ein Hinweis zeigt es. Im Vollbild aus. `off` schaltet ihn je Karte ab, `on` gegen die Einstellung ein |
 | `show-satellite` | Umschalter Satellitenbild |
 | `no-navigation`, `no-attribution` | Zoomknöpfe bzw. Quellenzeile ausblenden |
 | `controls-position` | Ecke der Navigation: `top-left`, `top-right`, `bottom-left`, `bottom-right` |
@@ -344,7 +345,9 @@ dunkles Gegenstück, Rückgängig, Export/Import (auch Dateien aus vector_maps f
 
 - `dark-mode="auto"` (Standard) folgt der Seite: `body.rex-theme-dark` im Backend, `data-theme`/`data-bs-theme`,
   Klasse `dark` am `<html>`, `color-scheme`, sonst `prefers-color-scheme`. Die Karte nimmt dann `theme-colors-dark`,
-  das dunkle Gegenstück des Themes oder eine abgeleitete dunkle Fassung.
+  das dunkle Gegenstück des Themes oder eine abgeleitete dunkle Fassung. Mitgelieferte helle Themes behalten im
+  dunklen Modus ihre Akzentfarbe. In dunklen Fassungen sind Straßen deutlich heller als Land und Gebäude
+  (Hauptstraßen heller als Nebenstraßen), Straßennummern-Schilder behalten ihre dunkle Schrift.
 - Jede Karte ist eine benannte Region (`aria-label`), Zoom per Tastatur, Popups als Dialog mit Namen und Rückkehr des
   Fokus, Status der Routen- und Umgebungssuche als Live-Region, Liste der Orte als Alternative zur Karte.
 - Orte per Tastatur: Tab erreicht die Orte, Pfeiltasten (sowie Pos1/Ende) wechseln zwischen ihnen, Enter öffnet das
@@ -433,7 +436,7 @@ Builder (`Maps::map()`, jede Methode gibt den Builder zurück, `render()` oder `
 ->route(?string $from = null, ?string $to = null, string $mode = 'driving', bool $panel = false,
         bool $toLocked = false, bool $steps = true, ?string $toPopup = null)
 ->mapApps(array $apps = [], ?string $target = null, ?string $label = null)
-->locate()   ->fullscreen()   ->buildings3d()   ->satellite()   ->interactive(bool)
+->locate()   ->fullscreen()   ->scrollProtection(bool)   ->buildings3d()   ->satellite()   ->interactive(bool)
 ->geojson(string|array $data, ?string $color = null, ?float $opacity = null, ?string $popup = null)
 ->regions(string $gruppe)   ->nearby(string $filter, int $radius = 1000, ?string $label = null, bool $locate = false)
 ->info(string $html, string $position = 'top-left', bool $closable = false)

@@ -153,6 +153,9 @@ const VM_DEFAULT_I18N = {
     attribution: 'Quellenangaben ein- oder ausblenden',
     fullscreen: 'Vollbild',
     fullscreen_exit: 'Vollbild beenden',
+    scroll_zoom_hint: 'Zum Zoomen Strg + Mausrad verwenden',
+    scroll_zoom_hint_mac: 'Zum Zoomen ⌘ + Mausrad verwenden',
+    touch_pan_hint: 'Mit zwei Fingern die Karte bewegen',
     popup_close: 'Popup schließen',
     marker: 'Ort',
     info_close: 'Infobox schließen',
@@ -381,7 +384,7 @@ const VM_THEME_COLOR_KEYS = [
 ];
 
 const VM_LAND_LIGHT = '#f2efe9';
-const VM_LAND_DARK = '#1b1d22';
+const VM_LAND_DARK = '#24272d';
 const VM_ACCENT_LIGHT = '#2b7095';
 const VM_ACCENT_DARK = '#6cb4e4';
 
@@ -431,12 +434,28 @@ function vmReadableOn(bg) {
     return vmContrastRatio(bg, '#ffffff') >= vmContrastRatio(bg, '#111111') ? '#ffffff' : '#111111';
 }
 
+/** Lowest luminance of the land on dark maps (≈ #22252b): the map stands out from a dark page, roads get room */
+const VM_DARK_LAND_MIN = 0.018;
+
+/**
+ * Dark land below VM_DARK_LAND_MIN (near-black page backgrounds) is lifted towards white in steps of 1 %, keeping its
+ * hue; every other colour is returned as it is.
+ */
+function vmLiftDarkLand(land) {
+    if (!vmParseHex(land) || vmLuminance(land) >= VM_DARK_LAND_MIN) return land;
+    let out = land;
+    for (let i = 1; i <= 30 && vmLuminance(out) < VM_DARK_LAND_MIN; i++) out = vmMixColor(land, '#ffffff', i / 100);
+    return out;
+}
+
 /**
  * Complete a partial theme. Every key of VM_THEME_COLOR_KEYS is returned; given values are kept as they are
  * (trimmed), missing ones are derived from land (background) and accent (falls back to route_line):
- *   dark = luminance(land) < 0.2
+ *   land: near-black land is lifted to VM_DARK_LAND_MIN (vmLiftDarkLand), dark = luminance(land) < 0.2
  *   water/green from fixed hues mixed into land, farmland = land→green 45 %, roads lighter than land,
  *   casing/building/outline darker (lighter on dark land), label = land→ink, rail/boundary = land→label,
+ *   on dark land the roads are clearly lighter than the (only slightly lighter) buildings, major roads lighter than
+ *   minor ones, so streets, blocks and the road hierarchy stay readable (major ≈ 4:1, minor ≈ 2:1 against land),
  *   road_label = label→land 15 %, label_halo = land, route_line = accent.
  * halo_width and customize_outlines are passed through when present.
  * @param {Object<string, string>} partial
@@ -449,23 +468,23 @@ function vmDeriveThemeColors(partial) {
         const rgb = vmParseHex(given(key));
         return rgb ? vmToHex(rgb) : null;
     };
-    const land = hex('land') || VM_LAND_LIGHT;
+    const land = vmLiftDarkLand(hex('land') || VM_LAND_LIGHT);
     const dark = vmLuminance(land) < 0.2;
     const ink = dark ? '#ffffff' : '#000000';
     const accent = hex('accent') || hex('route_line') || (dark ? VM_ACCENT_DARK : VM_ACCENT_LIGHT);
     const label = hex('label') || vmMixColor(land, ink, dark ? 0.82 : 0.78);
-    const green = hex('green') || vmMixColor(land, dark ? '#2e5a3a' : '#b5d29a', dark ? 0.55 : 0.6);
+    const green = hex('green') || vmMixColor(land, dark ? '#3a7048' : '#b5d29a', dark ? 0.55 : 0.6);
     const derived = {
         land,
-        water: vmMixColor(land, dark ? '#24507a' : '#8fc1e8', dark ? 0.55 : 0.7),
+        water: vmMixColor(land, dark ? '#2f6fa8' : '#8fc1e8', dark ? 0.6 : 0.7),
         green,
         farmland: vmMixColor(land, green, 0.45),
-        road_major: vmMixColor(land, '#ffffff', dark ? 0.24 : 0.85),
-        road_minor: vmMixColor(land, '#ffffff', dark ? 0.12 : 0.55),
+        road_major: vmMixColor(land, '#ffffff', dark ? 0.48 : 0.85),
+        road_minor: vmMixColor(land, '#ffffff', dark ? 0.24 : 0.55),
         road_casing: vmMixColor(land, '#000000', dark ? 0.35 : 0.16),
         rail: vmMixColor(land, label, 0.4),
-        building: vmMixColor(land, ink, dark ? 0.1 : 0.09),
-        outline: vmMixColor(land, ink, dark ? 0.2 : 0.18),
+        building: vmMixColor(land, ink, dark ? 0.06 : 0.09),
+        outline: vmMixColor(land, ink, dark ? 0.12 : 0.18),
         label,
         label_halo: land,
         road_label: vmMixColor(label, land, 0.15),
@@ -474,7 +493,7 @@ function vmDeriveThemeColors(partial) {
         accent,
     };
     const out = {};
-    for (const key of VM_THEME_COLOR_KEYS) out[key] = given(key) ?? derived[key];
+    for (const key of VM_THEME_COLOR_KEYS) out[key] = key === 'land' && hex('land') ? land : (given(key) ?? derived[key]);
     if (p.halo_width !== undefined && p.halo_width !== null && p.halo_width !== '') out.halo_width = p.halo_width;
     if (typeof p.customize_outlines === 'boolean') out.customize_outlines = p.customize_outlines;
     return out;
@@ -564,10 +583,31 @@ function vmProtomapsFlavor(base, colors) {
     return flavor;
 }
 
-/** Dark counterpart of a built-in theme (all built-in light themes → dark) */
-function vmDarkBuiltInTheme(name, builtIns) {
-    if (!builtIns || !builtIns[name] || name === 'dark') return name;
-    return builtIns.dark ? 'dark' : name;
+/**
+ * Dark colours of a built-in light theme: vmDarkThemeColors() of its colours, so the accent (route line, markers)
+ * stays the one of the theme. null for the built-in "dark" and for names that are no built-in theme.
+ */
+function vmDarkBuiltInColors(name, builtIns) {
+    if (!builtIns || !builtIns[name] || name === 'dark') return null;
+    return vmDarkThemeColors(builtIns[name].colors);
+}
+
+/**
+ * Scroll protection on? Attribute scroll-protection ("off"/"false"/"0" → off, any other value → on) wins over the
+ * default of the site (config scroll_protection "off"), default on.
+ */
+function vmScrollProtectionFor(attr, siteDefault) {
+    const off = (v) => ['off', 'false', '0', 'no'].includes(String(v).trim().toLowerCase());
+    if (attr !== null && attr !== undefined) return !off(attr);
+    return !(siteDefault !== undefined && siteDefault !== null && off(siteDefault));
+}
+
+/** Road number shields: text on a sprite icon (ids like highway-shield, road_shield, road_number or icon-text-fit) */
+function vmIsShieldLayer(layer) {
+    const layout = layer.layout || {};
+    if (!layout['icon-image'] || !layout['text-field']) return false;
+    const fit = layout['icon-text-fit'];
+    return /shield|road_?number|ref_?sign/i.test(layer.id || '') || (fit !== undefined && fit !== 'none');
 }
 
 /** Strip tags (for accessible names from popup HTML) and collapse white space */
@@ -2001,6 +2041,9 @@ function vmOpenPicker(input, options = {}) {
      no-attribution             hide the attribution
      interactive="false"        static map
      fullscreen                 fullscreen button
+     scroll-protection="off"    scroll protection (default on, site default in the settings): the page scrolls over the
+                                map, Ctrl/⌘ + mouse wheel zooms, on touch screens two fingers move the map; a hint
+                                shows how. Off in fullscreen. scroll-protection="on" switches it on against the site default
      markers='[…]'              markers, fields see the API block at the top (symbols, categories)
      categories='{…}'           category rules (colour/icon/shape per category), see the API block
      legend / legend="static"   legend of the categories (toggles / without toggles), legend-position
@@ -2075,20 +2118,20 @@ const VM_BUILT_IN_THEMES = {
     dark: {
         label: 'Dark',
         colors: {
-            land:              '#16161d',
-            water:             '#0a1520',
-            green:             '#1a2a18',
-            farmland:          '#1e2b1a',
-            road_major:        '#2a3850',
-            road_minor:        '#1e1e2a',
-            road_casing:       '#1a1a2a',
-            rail:              '#252538',
-            building:          '#1e1e2e',
-            outline:           '#2a2a3a',
-            label:             '#b8c8d8',
-            label_halo:        '#16161d',
-            road_label:        '#c8d8e8',
-            route_line:        '#4a9cc8',
+            land:              '#24252d',
+            water:             '#2a5279',
+            green:             '#2c4a33',
+            farmland:          '#27342b',
+            road_major:        '#7e90b0',
+            road_minor:        '#4f5368',
+            road_casing:       '#15151b',
+            rail:              '#5f6078',
+            building:          '#2d2d39',
+            outline:           '#3a3a48',
+            label:             '#d0dae6',
+            label_halo:        '#24252d',
+            road_label:        '#d8e2ee',
+            route_line:        '#6cbcea',
             customize_outlines: true,
         },
     },
@@ -2691,6 +2734,21 @@ function vmThemeLayerGroup(layer) {
     return [VM_THEME_SL_MAP[sl], lid];
 }
 
+/**
+ * Opacity of a pattern fill: reduced on dark land (the sprite patterns are drawn for light maps), the style's own
+ * value on light land. The original value is remembered per style layer.
+ */
+function vmSetPatternOpacity(map, layer, colors, darkOpacity) {
+    // a new style (setStyle) brings new layers with the same ids: start over
+    if (!map._vmPatternOpacity || map._vmPatternOpacity.style !== map.style) map._vmPatternOpacity = { style: map.style, values: {} };
+    const orig = map._vmPatternOpacity.values;
+    if (!(layer.id in orig)) orig[layer.id] = layer.paint['fill-opacity'] ?? null;
+    const dark = vmParseHex(colors.land) && vmLuminance(colors.land) < 0.2;
+    const base = orig[layer.id];
+    const value = !dark ? base : (typeof base === 'number' ? Math.min(base, darkOpacity) : darkOpacity);
+    try { vmSetPaint(map, layer.id, 'fill-opacity', value); } catch (_) {}
+}
+
 function vmApplyTheme(map, colors) {
     if (!colors) return;
     if (map._vmLocal) { vmApplyLocalTheme(map, colors); return; }
@@ -2719,6 +2777,9 @@ function vmApplyTheme(map, colors) {
                 if (!layer.id.startsWith('slot-')) vmSetPaint(map, layer.id, 'background-color', colors.land);
             } else if (type === 'symbol' && !sl) {
                 // eigene Beschriftungen (Cluster-Zahlen, Regionen-Labels) behalten ihre Farben
+            } else if (type === 'symbol' && vmIsShieldLayer(layer)) {
+                // road number shields draw their text on a light sprite icon: keep the style's own (dark) text
+                // colours, the light label colour of a dark theme would be unreadable there
             } else if (type === 'symbol') {
                 // transportation_name-Layer (Straßen-/Autobahnbeschriftungen): road_label statt label
                 const isRoadLabel = sl === 'transportation_name';
@@ -2754,7 +2815,10 @@ function vmApplyTheme(map, colors) {
                 if (isDark)       c = colors.green;
                 else if (isLight) c = colors.farmland !== undefined ? colors.farmland : colors.green;
                 else              c = colors.land;
-                if (type === 'fill') {
+                if (type === 'fill' && layer.paint && layer.paint['fill-pattern']) {
+                    // pattern fills (wetland) ignore fill-color: only soften them on dark land
+                    vmSetPatternOpacity(map, layer, colors, 0.35);
+                } else if (type === 'fill') {
                     vmSetPaint(map, layer.id, 'fill-color', c);
                     try { vmSetPaint(map, layer.id, 'fill-outline-color', c); } catch (_) {}
                 } else if (type === 'line') {
@@ -2773,6 +2837,9 @@ function vmApplyTheme(map, colors) {
                 if (type === 'line') {
                     try { vmSetPaint(map, layer.id, 'line-color', colors.boundary || colors.label); } catch (_) {}
                 }
+            } else if (sl === 'transportation' && type === 'fill' && layer.paint && layer.paint['fill-pattern']) {
+                // hatched areas (pedestrian zones): the light pattern glares on dark land – tone it down
+                vmSetPatternOpacity(map, layer, colors, 0.18);
             } else if (sl === 'transportation') {
                 const isMajor = /motorway|trunk|primary|autobahn|bundesstr|landesstr/i.test(lid);
                 const isCase  = /case|casing/i.test(lid);
@@ -3031,7 +3098,8 @@ function vmParseColorsAttr(el, name) {
 /**
  * What the map shows for light or dark: {style, theme, colors}
  *   inline colours (theme-colors[-dark]) → base style stays, colours derived; dark without theme-colors-dark →
- *   vmDarkThemeColors(); named theme → built-in light themes become "dark", custom themes load their "dark"
+ *   vmDarkThemeColors(); named theme → built-in light themes get vmDarkThemeColors() of their colours (accent kept),
+ *   custom themes load their "dark"
  *   counterpart (vmLoadAndApplyTheme); plain style → its dark counterpart (vmDarkStyleFor).
  */
 function vmResolveAppearance(el, dark) {
@@ -3050,7 +3118,8 @@ function vmResolveAppearance(el, dark) {
     let theme = el.getAttribute('theme') || (isThemeStyle ? mapStyle : null)
         || (!el.hasAttribute('map-style') && !el.hasAttribute('theme') && !isRaster ? (cfg.theme_default || null) : null);
     if (theme && !isRaster) {
-        if (dark) theme = vmDarkBuiltInTheme(theme, VM_BUILT_IN_THEMES);
+        const darkBuiltIn = dark ? vmDarkBuiltInColors(theme, VM_BUILT_IN_THEMES) : null;
+        if (darkBuiltIn) return { style: mapStyle, theme: null, colors: darkBuiltIn };
         return { style: mapStyle, theme, colors: null };
     }
     return { style: dark && !isUrl ? vmDarkStyleFor(mapStyle) : mapStyle, theme: null, colors: null };
@@ -3568,7 +3637,7 @@ function vmObserveDynamicAttributes(el) {
         'controls-style',
         'route-panel-position', 'route-panel-offset', 'route-panel-style',
         'info-html', 'info-position', 'info-offset', 'info-class', 'info-visible', 'info-closable',
-        'dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style',
+        'dark-mode', 'theme-colors', 'theme-colors-dark', 'theme', 'map-style', 'scroll-protection',
         'markers', 'cluster', 'marker-list', 'categories', 'legend', 'legend-position',
         'marker-filter', 'marker-search', 'marker-near', 'text-alternative',
         'geojson', 'geojson-sources', 'geojson-map', 'geojson-filter', 'geojson-refresh', 'geojson-popup', 'geojson-color', 'geojson-opacity',
@@ -3600,6 +3669,10 @@ function vmObserveDynamicAttributes(el) {
             }
             if (m.attributeName.startsWith('route-panel-')) {
                 vmApplyRoutePanelPosition(el);
+                return;
+            }
+            if (m.attributeName === 'scroll-protection') {
+                if (el._vmMap) vmUpdateScrollProtection(el, el._vmMap);
                 return;
             }
             if (m.attributeName === 'controls-style') {
@@ -3780,7 +3853,12 @@ function vmBuildMap(el) {
             'FullscreenControl.Exit': t.fullscreen_exit,
             'Popup.Close': t.popup_close,
             'Marker.Title': t.marker,
+            'CooperativeGesturesHandler.WindowsHelpText': t.scroll_zoom_hint,
+            'CooperativeGesturesHandler.MacHelpText': t.scroll_zoom_hint_mac,
+            'CooperativeGesturesHandler.MobileHelpText': t.touch_pan_hint,
         },
+        // scroll protection: the page scrolls over the map, Ctrl/⌘ + wheel zooms, two fingers move the map
+        cooperativeGestures: interactive && vmScrollProtection(el),
     });
     // MapLibre makes the canvas a region of its own; inside the labelled element it is the keyboard-operated widget
     map.getCanvas().setAttribute('role', 'application');
@@ -4167,6 +4245,22 @@ const VM_STACK_METERS = 1;
 const VM_SPIDER_METERS = 5;
 const VM_PIN_LAYER_FILTER = ['all', ['!', ['has', 'point_count']], ['==', ['get', 'custom'], 0]];
 
+/** Scroll protection of a map element (attribute scroll-protection, site default) */
+function vmScrollProtection(el) {
+    return vmScrollProtectionFor(el.getAttribute('scroll-protection'), vmConfig().scroll_protection);
+}
+
+/** Switch the scroll protection of a map: off in fullscreen, otherwise as configured */
+function vmUpdateScrollProtection(el, map) {
+    const handler = map && map.cooperativeGestures;
+    if (!handler || !map.scrollZoom) return;
+    const fullscreen = el.classList.contains('vm-fs-pseudo')
+        || (document.fullscreenElement || document.webkitFullscreenElement) === el;
+    const on = vmScrollProtection(el) && !fullscreen && map.scrollZoom.isEnabled();
+    if (on && !handler.isEnabled()) handler.enable();
+    else if (!on && handler.isEnabled()) handler.disable();
+}
+
 /** Colours of pins and clusters from the current theme (dark-aware) */
 function vmMarkerPalette(el) {
     const colors = (el._vmMap && el._vmMap._vmThemeColors) || null;
@@ -4507,7 +4601,9 @@ function vmAddMarkerLayers(el, map) {
         layout: {
             'icon-image': vmClusterImageExpr(pal),
             'icon-allow-overlap': true,
-            'icon-ignore-placement': true,
+            // clusters always show and take their place: place names of the base map underneath give way instead
+            // of being printed through the count ("10" over "Köln")
+            'icon-ignore-placement': false,
         },
     });
 }
@@ -6736,6 +6832,9 @@ class VMFullscreenControl {
         if (this.fullscreenBtn) {
             this.fullscreenBtn.title = vmT(on ? 'fullscreen_exit' : 'fullscreen');
         }
+        // fullscreen: normal gestures, the page cannot scroll anyway
+        const el = this.map._vmEl;
+        if (el) vmUpdateScrollProtection(el, this.map);
         // Karte an die neue Größe anpassen
         requestAnimationFrame(() => { try { this.map.resize(); } catch (_) { /* Karte entfernt */ } });
     }

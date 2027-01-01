@@ -15,6 +15,7 @@
  *   data-maps-i18n       JSON: texts of the picker
  *   data-maps-lang       language of map labels and picker (de, en …)
  *   data-maps-style      default map style of the site, data-maps-theme-default its default theme
+ *   data-maps-scroll-protection  "off": maps zoom with the mouse wheel without Ctrl/⌘ (default of the site)
  *   data-maps-pmtiles    endpoint serving the local PMTiles archives, data-maps-pmtiles-v JSON: archive → version
  * Relative paths are resolved against the page address, so the site may live in a subfolder.
  *
@@ -66,6 +67,7 @@
     if (d.mapsStyle) config.style = d.mapsStyle;
     if (d.mapsThemeDefault) config.theme_default = d.mapsThemeDefault;
     if (d.mapsThemesV) config.themes_v = d.mapsThemesV;
+    if (d.mapsScrollProtection) config.scroll_protection = d.mapsScrollProtection;
     var bases = parseJson(d.mapsBases);
     if (bases) config.bases = Object.assign({}, config.bases || {}, bases);
     var i18n = parseJson(d.mapsI18n);

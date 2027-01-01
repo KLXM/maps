@@ -25,6 +25,8 @@ final class Settings
         'default_style' => 'liberty',
         'default_theme' => '',
         'language' => '',
+        // scroll protection of the maps: the page scrolls over a map, Ctrl/⌘ + wheel zooms (attribute scroll-protection)
+        'scroll_protection' => true,
         'proxy_extra_domains' => [],
         'cache_ttl' => 30,
         'cache_max_age' => 60,
@@ -60,9 +62,11 @@ final class Settings
     public static function clean(array $settings): array
     {
         $clean = [];
-        if (array_key_exists('load_frontend', $settings)) {
-            $v = $settings['load_frontend'];
-            $clean['load_frontend'] = is_bool($v) ? $v : in_array($v, [1, '1', 'true', 'on', 'yes'], true);
+        foreach (['load_frontend', 'scroll_protection'] as $k) {
+            if (array_key_exists($k, $settings)) {
+                $v = $settings[$k];
+                $clean[$k] = is_bool($v) ? $v : in_array($v, [1, '1', 'true', 'on', 'yes'], true);
+            }
         }
         foreach (['default_style', 'default_theme'] as $k) {
             // style may be a local map: local:<archive>[:<flavor>]

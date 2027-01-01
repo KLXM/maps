@@ -38,8 +38,11 @@ test('accent wins over route_line for derived keys, route_line stays when given'
 
 test('dark land derives a dark theme', () => {
     const c = p.vmDeriveThemeColors({ land: '#16161d' });
-    assert.equal(c.water, '#1e3650');
-    assert.equal(c.label, '#d5d5d6');
+    assert.equal(c.land, '#24242b', 'near-black land is lifted');
+    assert.equal(c.water, '#2b5176');
+    assert.equal(c.road_major, '#8d8d91');
+    assert.equal(c.road_minor, '#59595e');
+    assert.equal(c.label, '#d8d8d9');
     assert.equal(c.accent, '#6cb4e4');
     assert.ok(p.vmContrastRatio(c.label, c.land) >= 4.5, 'labels readable on dark land');
 });
@@ -60,7 +63,7 @@ test('non-hex values pass through, derivation falls back to defaults', () => {
 
 test('dark variant: dark land, accent of the light theme lightened', () => {
     const d = p.vmDarkThemeColors({ land: '#f4f1ea', accent: '#c0392b' });
-    assert.equal(d.land, '#1b1d22');
+    assert.equal(d.land, '#24272d');
     assert.equal(d.accent, '#d67e75');
     assert.equal(d.route_line, '#d67e75');
     assert.ok(p.vmContrastRatio(d.label, d.land) >= 4.5);
@@ -78,13 +81,48 @@ test('hex helpers', () => {
     assert.ok(Math.abs(p.vmContrastRatio('#000', '#fff') - 21) < 1e-9);
 });
 
+test('near-black land is lifted, other colours stay', () => {
+    assert.equal(p.vmLiftDarkLand('#14110f'), '#272422');
+    assert.equal(p.vmLiftDarkLand('#000000'), '#262626');
+    assert.equal(p.vmLiftDarkLand('#24272d'), '#24272d');
+    assert.equal(p.vmLiftDarkLand('#f2efe9'), '#f2efe9');
+    assert.equal(p.vmLiftDarkLand('rgb(0,0,0)'), 'rgb(0,0,0)');
+    assert.ok(p.vmLuminance(p.vmLiftDarkLand('#0b0b0b')) >= 0.018);
+});
+
+test('dark land: streets, blocks and the road hierarchy stay visible', () => {
+    // land of the default dark variant, of the built-in "dark" and of a dark site design (fluid NativeCSS)
+    for (const land of ['#1b1d22', '#16161d', '#14110f', '#000000', '#0b2030']) {
+        const c = p.vmDeriveThemeColors({ land });
+        const r = (a, b) => p.vmContrastRatio(c[a], c[b]);
+        assert.ok(r('road_major', 'land') >= 4.5, land + ' major ' + r('road_major', 'land'));
+        assert.ok(r('road_minor', 'land') >= 2, land + ' minor ' + r('road_minor', 'land'));
+        assert.ok(r('road_major', 'road_minor') >= 1.8, land + ' major/minor');
+        assert.ok(r('road_minor', 'building') >= 1.5, land + ' minor/building ' + r('road_minor', 'building'));
+        assert.ok(r('water', 'land') >= 1.6, land + ' water ' + r('water', 'land'));
+        assert.ok(r('green', 'land') >= 1.5, land + ' green ' + r('green', 'land'));
+        assert.ok(r('label', 'land') >= 4.5 && r('road_label', 'land') >= 4.5, land + ' labels');
+    }
+});
+
+test('road number shields are recognised', () => {
+    const shield = { id: 'highway-shield-non-us', layout: { 'icon-image': 'road_2', 'text-field': '{ref}' } };
+    assert.equal(p.vmIsShieldLayer(shield), true);
+    assert.equal(p.vmIsShieldLayer({ id: 'x', layout: { 'icon-image': 'a', 'text-field': 'b', 'icon-text-fit': 'both' } }), true);
+    assert.equal(p.vmIsShieldLayer({ id: 'x', layout: { 'icon-image': 'a', 'text-field': 'b', 'icon-text-fit': 'none' } }), false);
+    assert.equal(p.vmIsShieldLayer({ id: 'poi_r20', layout: { 'icon-image': 'a', 'text-field': 'b' } }), false);
+    assert.equal(p.vmIsShieldLayer({ id: 'road_shield_us', layout: { 'text-field': 'b' } }), false);
+});
+
 test('dark counterparts of styles and built-in themes', () => {
     assert.equal(p.vmDarkStyleFor('liberty'), 'dark');
     assert.equal(p.vmDarkStyleFor('positron'), 'dark');
     assert.equal(p.vmDarkStyleFor('versatiles-gray'), 'versatiles-gray-dark');
     assert.equal(p.vmDarkStyleFor('basemap-de'), 'basemap-de');
-    const builtIns = { dark: {}, redaxo: {}, warm: {} };
-    assert.equal(p.vmDarkBuiltInTheme('warm', builtIns), 'dark');
-    assert.equal(p.vmDarkBuiltInTheme('dark', builtIns), 'dark');
-    assert.equal(p.vmDarkBuiltInTheme('my-custom', builtIns), 'my-custom');
+    const builtIns = { dark: { colors: { land: '#16161d' } }, warm: { colors: { land: '#f4ead6', route_line: '#c05820' } } };
+    // a built-in light theme keeps its accent (lightened for dark land)
+    assert.deepEqual(p.vmDarkBuiltInColors('warm', builtIns), p.vmDarkThemeColors(builtIns.warm.colors));
+    assert.equal(p.vmDarkBuiltInColors('warm', builtIns).accent, '#d6926e');
+    assert.equal(p.vmDarkBuiltInColors('dark', builtIns), null);
+    assert.equal(p.vmDarkBuiltInColors('my-custom', builtIns), null);
 });

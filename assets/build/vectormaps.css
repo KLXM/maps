@@ -2323,3 +2323,36 @@ vectormap.vm-compact.vm-route-layout-side:fullscreen {
         accent-color: auto;
     }
 }
+
+/* =============================================================================
+   Scroll protection (MapLibre cooperativeGestures): hint "Ctrl/⌘ + mouse wheel" / "two fingers" over the map,
+   as a panel in the map scheme instead of MapLibre's grey veil
+   ============================================================================= */
+vector-map .maplibregl-cooperative-gesture-screen,
+vectormap .maplibregl-cooperative-gesture-screen {
+    background: var(--vm-gesture-veil, light-dark(rgba(255, 255, 255, .35), rgba(0, 0, 0, .4)));
+    color: var(--vm-text);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.35;
+    text-align: center;
+    z-index: 5;
+}
+
+vector-map .maplibregl-cooperative-gesture-screen > div,
+vectormap .maplibregl-cooperative-gesture-screen > div {
+    max-width: min(28rem, 100%);
+    padding: .65em 1.1em;
+    border: 1px solid var(--vm-border-soft);
+    border-radius: .6em;
+    background: var(--vm-surface-glass);
+    box-shadow: 0 4px 18px var(--vm-shadow-color);
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    vector-map .maplibregl-cooperative-gesture-screen,
+    vectormap .maplibregl-cooperative-gesture-screen {
+        transition: none;
+    }
+}

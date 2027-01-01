@@ -287,6 +287,9 @@ final class Maps
         if ('' !== $theme = (string) $addon->setting('default_theme')) {
             $config['theme_default'] = $theme;
         }
+        if (false === $addon->setting('scroll_protection')) {
+            $config['scroll_protection'] = 'off';
+        }
 
         return $config;
     }
@@ -300,6 +303,7 @@ final class Maps
     {
         $names = ['proxy' => 'data-maps-proxy', 'theme' => 'data-maps-theme', 'geocode' => 'data-maps-geocode', 'bases' => 'data-maps-bases',
             'i18n' => 'data-maps-i18n', 'lang' => 'data-maps-lang', 'style' => 'data-maps-style', 'theme_default' => 'data-maps-theme-default', 'themes_v' => 'data-maps-themes-v', 'profile' => 'data-maps-profile',
+            'scroll_protection' => 'data-maps-scroll-protection',
             'pmtiles' => 'data-maps-pmtiles', 'pmtiles_v' => 'data-maps-pmtiles-v'];
         $attrs = [];
         foreach (self::jsConfig() as $key => $value) {

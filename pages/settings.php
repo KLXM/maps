@@ -36,6 +36,7 @@ if ('save' === $func && $isAdmin) {
         'default_style' => (string) ($in['default_style'] ?? ''),
         'default_theme' => (string) ($in['default_theme'] ?? ''),
         'language' => strtolower(trim((string) ($in['language'] ?? ''))),
+        'scroll_protection' => !empty($in['scroll_protection']),
         'proxy_extra_domains' => preg_split('/\R/', (string) ($in['proxy_extra_domains'] ?? '')) ?: [],
         'cache_ttl' => (string) ($in['cache_ttl'] ?? ''),
     ]);
@@ -63,7 +64,10 @@ $defaults = Ui::field(Ui::t('maps_settings_default_style'),
         'maps-default-theme', $note('default_theme'))
     . Ui::field(Ui::t('maps_settings_language'),
         Ui::input('s[language]', (string) $addon->setting('language'), 'maps-language', ['maxlength' => 2, 'pattern' => '[a-z]{2}', 'placeholder' => Ui::raw('maps_settings_language_page'), 'disabled' => $disabled('language'), 'autocomplete' => 'off']),
-        'maps-language', $note('language', Ui::t('maps_settings_language_notice')));
+        'maps-language', $note('language', Ui::t('maps_settings_language_notice')))
+    . Ui::field(Ui::t('maps_settings_scroll_protection'),
+        Ui::check('s[scroll_protection]', (bool) $addon->setting('scroll_protection'), Ui::t('maps_settings_scroll_protection_option'), ['disabled' => $disabled('scroll_protection')]),
+        '', $note('scroll_protection', Ui::t('maps_settings_scroll_protection_notice')));
 
 $domains = implode("\n", (array) $addon->setting('proxy_extra_domains'));
 $proxy = Ui::field(Ui::t('maps_settings_proxy_domains'),

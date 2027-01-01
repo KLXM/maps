@@ -254,6 +254,9 @@ maps_js_reset_bearing = Nach Norden ausrichten
 maps_js_attribution = Quellenangaben ein- oder ausblenden
 maps_js_fullscreen = Vollbild
 maps_js_fullscreen_exit = Vollbild beenden
+maps_js_scroll_zoom_hint = Zum Zoomen Strg + Mausrad verwenden
+maps_js_scroll_zoom_hint_mac = Zum Zoomen ⌘ + Mausrad verwenden
+maps_js_touch_pan_hint = Mit zwei Fingern die Karte bewegen
 maps_js_popup_close = Popup schließen
 maps_js_marker = Ort
 maps_js_info_close = Infobox schließen
@@ -348,6 +351,9 @@ maps_settings_default_theme = Theme
 maps_settings_language = Sprache der Beschriftung
 maps_settings_language_page = Sprache der Seite
 maps_settings_language_notice = Zweistelliger Code (de, en, fr …); leer = Sprache der Seite bzw. des Benutzers.
+maps_settings_scroll_protection = Scrollschutz
+maps_settings_scroll_protection_option = Mausrad zoomt nur mit Strg bzw. ⌘, auf Touch-Geräten bewegen zwei Finger die Karte
+maps_settings_scroll_protection_notice = Die Seite scrollt über Karten hinweg, ein Hinweis zeigt, wie man zoomt. Im Vollbild gilt er nicht. Je Karte abschaltbar mit scroll-protection="off" (Profil: „Ohne Scrollschutz“).
 maps_settings_proxy = Proxy
 maps_settings_proxy_domains = Weitere erlaubte Adressen
 maps_settings_proxy_domains_notice = Eine Adresse je Zeile, beginnend mit https://, z. B. https://tiles.example.org/. Die Anfragen laufen über den zentralen Proxy (System › Proxy, Quelle „maps“); Projekte erweitern die Liste auch über den Extension Point PROXY_SOURCE.
@@ -471,6 +477,7 @@ maps_profile_field_show_satellite = Satellitenbild-Knopf
 maps_profile_field_map_apps = „In Karten-App öffnen“
 maps_profile_field_no_navigation = Ohne Zoom-Knöpfe
 maps_profile_field_interactive = Nicht verschiebbar (statisch)
+maps_profile_field_scroll_protection = Ohne Scrollschutz (Mausrad zoomt sofort)
 maps_profile_field_controls_position = Position der Knöpfe
 maps_profile_field_cluster = Gruppieren
 maps_profile_field_cluster_note = Leer = ab 50 Orten, „on“ = immer, „off“ = nie, Zahl = ab so vielen Orten

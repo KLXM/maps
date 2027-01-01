@@ -102,6 +102,13 @@ final class MapsTest extends TestCase
         self::assertArrayNotHasKey('export', $off);
     }
 
+    public function testScrollProtection(): void
+    {
+        self::assertSame('off', Maps::map()->scrollProtection(false)->attributes()['scroll-protection']);
+        self::assertSame('on', Maps::map()->scrollProtection()->attributes()['scroll-protection']);
+        self::assertArrayNotHasKey('scroll-protection', Maps::map()->attributes());
+    }
+
     public function testUnknownTextAlternative(): void
     {
         $this->expectException(InvalidArgumentException::class);

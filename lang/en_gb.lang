@@ -254,6 +254,9 @@ maps_js_reset_bearing = Reset bearing to north
 maps_js_attribution = Show or hide attribution
 maps_js_fullscreen = Fullscreen
 maps_js_fullscreen_exit = Exit fullscreen
+maps_js_scroll_zoom_hint = Use Ctrl + scroll to zoom the map
+maps_js_scroll_zoom_hint_mac = Use ⌘ + scroll to zoom the map
+maps_js_touch_pan_hint = Use two fingers to move the map
 maps_js_popup_close = Close popup
 maps_js_marker = Place
 maps_js_info_close = Close info box
@@ -348,6 +351,9 @@ maps_settings_default_theme = Theme
 maps_settings_language = Language of the labels
 maps_settings_language_page = Language of the page
 maps_settings_language_notice = Two-letter code (de, en, fr …); empty = language of the page or user.
+maps_settings_scroll_protection = Scroll protection
+maps_settings_scroll_protection_option = Mouse wheel zooms only with Ctrl or ⌘, on touch screens two fingers move the map
+maps_settings_scroll_protection_notice = The page scrolls past maps, a hint shows how to zoom. Not in fullscreen. Per map: scroll-protection="off" (profile: “Without scroll protection”).
 maps_settings_proxy = Proxy
 maps_settings_proxy_domains = Further allowed addresses
 maps_settings_proxy_domains_notice = One address per line, starting with https://, e.g. https://tiles.example.org/. The requests go through the central proxy (System › Proxy, source "maps"); projects also extend the list with the extension point PROXY_SOURCE.
@@ -471,6 +477,7 @@ maps_profile_field_show_satellite = Satellite image button
 maps_profile_field_map_apps = "Open in map app"
 maps_profile_field_no_navigation = Without zoom buttons
 maps_profile_field_interactive = Not draggable (static)
+maps_profile_field_scroll_protection = Without scroll protection (mouse wheel zooms at once)
 maps_profile_field_controls_position = Position of the buttons
 maps_profile_field_cluster = Clustering
 maps_profile_field_cluster_note = Empty = from 50 places, "on" = always, "off" = never, number = from that many places

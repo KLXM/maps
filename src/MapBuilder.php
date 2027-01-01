@@ -230,6 +230,15 @@ final class MapBuilder implements Stringable
         return $this->flag('fullscreen', $on);
     }
 
+    /**
+     * Scroll protection (default on, site default in the settings): the page scrolls over the map, Ctrl/⌘ + mouse
+     * wheel zooms, two fingers move the map on touch screens. Off in fullscreen.
+     */
+    public function scrollProtection(bool $on = true): self
+    {
+        return $this->set('scroll-protection', $on ? 'on' : 'off');
+    }
+
     public function buildings3d(bool $on = true): self
     {
         return $this->flag('3d', $on);

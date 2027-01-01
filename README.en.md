@@ -143,6 +143,7 @@ All attributes apply to `<vectormap>` and `<vector-map>`. Values containing JSON
 |---|---|
 | `locate` | "My location" button |
 | `fullscreen` | Fullscreen (whole element, with panel and info box) |
+| `scroll-protection` | Scroll protection, on by default (setting *Scroll protection*): the page scrolls past the map, Ctrl or ⌘ + mouse wheel zooms, on touch screens two fingers move the map; a hint shows how. Off in fullscreen. `off` switches it off per map, `on` on against the setting |
 | `show-satellite` | Satellite imagery toggle |
 | `no-navigation`, `no-attribution` | Hide the zoom buttons or the attribution line |
 | `controls-position` | Corner of the navigation: `top-left`, `top-right`, `bottom-left`, `bottom-right` |
@@ -345,7 +346,9 @@ dark counterpart, undo, export/import (including files from vector_maps for REDA
 
 - `dark-mode="auto"` (default) follows the page: `body.rex-theme-dark` in the backend, `data-theme`/`data-bs-theme`,
   class `dark` on `<html>`, `color-scheme`, otherwise `prefers-color-scheme`. The map then uses `theme-colors-dark`,
-  the dark counterpart of the theme or a derived dark version.
+  the dark counterpart of the theme or a derived dark version. Built-in light themes keep their accent colour in
+  dark mode. In dark versions roads are clearly lighter than land and buildings (major roads lighter than minor
+  ones), road number shields keep their dark text.
 - Every map is a named region (`aria-label`), zoom by keyboard, popups as a dialog with a name and focus return,
   status of route and nearby search as a live region, list of places as an alternative to the map.
 - Places by keyboard: Tab reaches the places, arrow keys (and Home/End) move between them, Enter opens the popup
@@ -434,7 +437,7 @@ Builder (`Maps::map()`, every method returns the builder, `render()` or `echo` o
 ->route(?string $from = null, ?string $to = null, string $mode = 'driving', bool $panel = false,
         bool $toLocked = false, bool $steps = true, ?string $toPopup = null)
 ->mapApps(array $apps = [], ?string $target = null, ?string $label = null)
-->locate()   ->fullscreen()   ->buildings3d()   ->satellite()   ->interactive(bool)
+->locate()   ->fullscreen()   ->scrollProtection(bool)   ->buildings3d()   ->satellite()   ->interactive(bool)
 ->geojson(string|array $data, ?string $color = null, ?float $opacity = null, ?string $popup = null)
 ->regions(string $group)   ->nearby(string $filter, int $radius = 1000, ?string $label = null, bool $locate = false)
 ->info(string $html, string $position = 'top-left', bool $closable = false)

@@ -30,7 +30,7 @@ $outlineColors = ['road_casing', 'outline'];
 
 /** Swatches of the built-in themes (land, water) */
 $builtInSwatches = [
-    'dark' => ['#16161d', '#0a1520'],
+    'dark' => ['#24252d', '#2a5279'],
     'redaxo' => ['#f2f5f8', '#8fc6eb'],
     'bright' => ['#f7f4ee', '#86c6ff'],
     'warm' => ['#f4ead6', '#a8c8e0'],

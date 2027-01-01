@@ -58,8 +58,11 @@ final class ThemeTest extends TestCase
     public function testDarkLand(): void
     {
         $c = Theme::derive(['land' => '#16161d']);
-        self::assertSame('#1e3650', $c['water']);
-        self::assertSame('#d5d5d6', $c['label']);
+        self::assertSame('#24242b', $c['land'], 'near-black land is lifted');
+        self::assertSame('#2b5176', $c['water']);
+        self::assertSame('#8d8d91', $c['road_major']);
+        self::assertSame('#59595e', $c['road_minor']);
+        self::assertSame('#d8d8d9', $c['label']);
         self::assertSame('#6cb4e4', $c['accent']);
     }
 
@@ -89,11 +92,50 @@ final class ThemeTest extends TestCase
     public function testDarkVariant(): void
     {
         $d = Theme::darkVariant(['land' => '#f4f1ea', 'accent' => '#c0392b']);
-        self::assertSame('#1b1d22', $d['land']);
+        self::assertSame('#24272d', $d['land']);
         self::assertSame('#d67e75', $d['accent']);
         self::assertSame('#d67e75', $d['route_line']);
-        self::assertSame('#d6d6d7', $d['label']);
+        self::assertSame('#d8d8d9', $d['label']);
         self::assertSame(Theme::derive(['land' => '#16161d']), Theme::darkVariant(['land' => '#16161d']));
+    }
+
+    public function testLiftDarkLand(): void
+    {
+        self::assertSame('#272422', Theme::liftDarkLand('#14110f'));
+        self::assertSame('#262626', Theme::liftDarkLand('#000000'));
+        self::assertSame('#24272d', Theme::liftDarkLand('#24272d'));
+        self::assertSame('#f2efe9', Theme::liftDarkLand('#f2efe9'));
+        self::assertSame('rgb(0,0,0)', Theme::liftDarkLand('rgb(0,0,0)'));
+    }
+
+    #[DataProvider('darkLands')]
+    public function testDarkLandKeepsStreetsVisible(string $land): void
+    {
+        $c = Theme::derive(['land' => $land]);
+        self::assertGreaterThanOrEqual(4.5, Theme::contrast($c['road_major'], $c['land']));
+        self::assertGreaterThanOrEqual(2.0, Theme::contrast($c['road_minor'], $c['land']));
+        self::assertGreaterThanOrEqual(1.8, Theme::contrast($c['road_major'], $c['road_minor']));
+        self::assertGreaterThanOrEqual(1.5, Theme::contrast($c['road_minor'], $c['building']));
+        self::assertGreaterThanOrEqual(1.6, Theme::contrast($c['water'], $c['land']));
+        self::assertGreaterThanOrEqual(1.5, Theme::contrast($c['green'], $c['land']));
+        self::assertGreaterThanOrEqual(4.5, Theme::contrast($c['road_label'], $c['land']));
+    }
+
+    /** @return iterable<array{string}> */
+    public static function darkLands(): iterable
+    {
+        foreach (['#1b1d22', '#16161d', '#14110f', '#000000', '#0b2030'] as $land) {
+            yield $land => [$land];
+        }
+    }
+
+    public function testBuiltInDarkThemeIsReadable(): void
+    {
+        $c = Theme::derive(Theme::BUILT_IN['dark']);
+        self::assertGreaterThanOrEqual(3.5, Theme::contrast($c['road_major'], $c['land']));
+        self::assertGreaterThanOrEqual(1.8, Theme::contrast($c['road_minor'], $c['land']));
+        self::assertGreaterThanOrEqual(1.6, Theme::contrast($c['water'], $c['land']));
+        self::assertGreaterThanOrEqual(4.5, Theme::contrast($c['label'], $c['land']));
     }
 
     public function testHexHelpers(): void
@@ -124,7 +166,9 @@ final class ThemeTest extends TestCase
     public function testResolve(): void
     {
         self::assertSame(Theme::derive(Theme::BUILT_IN['redaxo']), Theme::resolve('redaxo'));
-        self::assertSame(Theme::derive(Theme::BUILT_IN['dark']), Theme::resolve('redaxo', true), 'built-in themes turn into "dark"');
+        self::assertSame(Theme::darkVariant(Theme::BUILT_IN['redaxo']), Theme::resolve('redaxo', true), 'built-in themes keep their accent in dark');
+        self::assertSame('#d6926e', Theme::resolve('warm', true)['accent']);
+        self::assertSame(Theme::derive(Theme::BUILT_IN['dark']), Theme::resolve('dark', true));
         self::assertSame(Theme::derive([]), Theme::resolve('auto'));
         self::assertSame(Theme::darkVariant([]), Theme::resolve('', true));
         self::assertSame(Theme::darkVariant(['land' => '#ffffff']), Theme::resolve(['land' => '#ffffff'], true));
@@ -137,7 +181,7 @@ final class ThemeTest extends TestCase
             default => null,
         };
         self::assertSame('#fafafa', Theme::resolve('brand', false, $custom)['land']);
-        self::assertSame('#101010', Theme::resolve('brand', true, $custom)['land'], 'dark counterpart of a custom theme');
+        self::assertSame(Theme::liftDarkLand('#101010'), Theme::resolve('brand', true, $custom)['land'], 'dark counterpart of a custom theme');
         self::assertSame(Theme::darkVariant(['land' => '#fafafa']), Theme::resolve('plain', true, $custom));
         self::assertSame(Theme::darkVariant(['land' => '#fafafa']), Theme::resolve('loop', true, $custom));
         self::assertSame(Theme::derive([]), Theme::resolve('unknown', false, $custom));

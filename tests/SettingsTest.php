@@ -41,6 +41,14 @@ final class SettingsTest extends TestCase
         self::assertSame(2048, Settings::value('offline_max_mb', [], []));
     }
 
+    public function testScrollProtection(): void
+    {
+        self::assertTrue(Settings::value('scroll_protection', [], []));
+        self::assertSame(['scroll_protection' => false], Settings::clean(['scroll_protection' => '0']));
+        self::assertSame(['scroll_protection' => true], Settings::clean(['scroll_protection' => 'on']));
+        self::assertFalse(Settings::value('scroll_protection', ['scroll_protection' => false], ['scroll_protection' => true]));
+    }
+
     public function testPrecedence(): void
     {
         $fixed = ['default_style' => 'positron'];
